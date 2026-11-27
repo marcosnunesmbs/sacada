@@ -1,7 +1,7 @@
 'use strict';
-/* Sacada — servidor local. Sem dependências: Node 18 ou superior.
-   Serve a página (public/), guarda textos e resultados (data/) e fala com a OpenRouter.
-   A chave da API fica só aqui, lida do .env; o navegador nunca a recebe. */
+/* Sacada — servidor local e multiusuário com MySQL.
+   Serve a página (public/), guarda usuários, preferências, textos e resultados no MySQL
+   e fala com a OpenRouter. A chave da API fica só aqui, lida do .env. */
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -23,60 +23,185 @@ const ROOT = __dirname;
   }
 })();
 
+const { initDb, hashPassword, verifyPassword, parseJsonCol, EMAIL_RE } = require('./db');
+
 const PORT = Number(process.env.PORT) || 3000;
 const API_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
 const MODEL = (process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash').trim();
 const BASE_URL = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
 const N_PERGUNTAS = Math.min(15, Math.max(5, Number(process.env.QUIZ_PERGUNTAS) || 10));
 const HOST = (process.env.HOST || '127.0.0.1').trim();
-const MASTER_PASSWORD = process.env.MASTER_PASSWORD || '';
-const AUTH_ON = MASTER_PASSWORD !== '';
 const TOKEN_TTL = 30 * 24 * 3600 * 1000; // 30 dias
 
-/* ---------- armazenamento em JSON ---------- */
-const DATA = path.join(ROOT, 'data');
-const F_TEXTOS = path.join(DATA, 'textos.json');
-const F_RESULT = path.join(DATA, 'resultados.json');
-fs.mkdirSync(DATA, { recursive: true });
-if (!fs.existsSync(F_TEXTOS)) fs.copyFileSync(path.join(ROOT, 'seed', 'textos.json'), F_TEXTOS);
-if (!fs.existsSync(F_RESULT)) fs.writeFileSync(F_RESULT, '[]');
+const VALID_EX = new Set(['teste', 'guia', 'rsvp', 'schulte', 'flash', 'periferia', 'busca', 'treino']);
 
-const readJSON = f => JSON.parse(fs.readFileSync(f, 'utf8'));
-function writeJSON(f, v) {
-  const tmp = f + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(v, null, 1));
-  fs.renameSync(tmp, f);
+let DB = null;
+
+/* ---------- autenticação multiusuário ----------
+   Token = uid.tokenVersion.exp36.hmac assinado com DB.authSecret.
+   A cada requisição o servidor confirma no MySQL se o usuário está ativo e se token_version bate. */
+const sign = s => crypto.createHmac('sha256', DB.authSecret).update(s).digest('base64url');
+const safeEqual = (a, b) => {
+  const x = crypto.createHash('sha256').update(String(a)).digest();
+  const y = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+};
+
+function makeToken(uid, ver) {
+  const exp = (Date.now() + TOKEN_TTL).toString(36);
+  const payload = uid + '.' + ver + '.' + exp;
+  return payload + '.' + sign(payload);
 }
 
-/* ---------- autenticação ----------
-   Token = validade + HMAC. A chave de assinatura junta um segredo aleatório guardado em data/
-   com a MASTER_PASSWORD: trocar a senha (ou apagar o arquivo) desconecta todos os navegadores. */
-const F_SECRET = path.join(DATA, '.auth-secret');
-if (!fs.existsSync(F_SECRET)) fs.writeFileSync(F_SECRET, crypto.randomBytes(32).toString('hex'));
-const AUTH_KEY = crypto.createHmac('sha256', fs.readFileSync(F_SECRET, 'utf8').trim()).update(MASTER_PASSWORD).digest();
-const sign = s => crypto.createHmac('sha256', AUTH_KEY).update(s).digest('base64url');
-const safeEqual = (a, b) => { const x = crypto.createHash('sha256').update(String(a)).digest(), y = crypto.createHash('sha256').update(String(b)).digest(); return crypto.timingSafeEqual(x, y); };
-function makeToken() { const exp = (Date.now() + TOKEN_TTL).toString(36); return exp + '.' + sign(exp); }
-function validToken(tok) {
-  const m = /^([0-9a-z]+)\.([\w-]+)$/.exec(String(tok || ''));
-  return !!m && parseInt(m[1], 36) > Date.now() && safeEqual(m[2], sign(m[1]));
+function parseToken(tok) {
+  const m = /^(\d+)\.(\d+)\.([0-9a-z]+)\.([\w-]+)$/.exec(String(tok || ''));
+  if (!m) return null;
+  if (parseInt(m[3], 36) <= Date.now()) return null;
+  const payload = m[1] + '.' + m[2] + '.' + m[3];
+  if (!safeEqual(m[4], sign(payload))) return null;
+  return { uid: Number(m[1]), ver: Number(m[2]) };
 }
+
 const bearer = req => (/^Bearer\s+(.+)$/i.exec(req.headers.authorization || '') || [])[1];
-const authed = req => !AUTH_ON || validToken(bearer(req));
 
-// limite de tentativas: 5 erros por IP a cada 15 minutos
+async function getAuthUser(req) {
+  const tok = parseToken(bearer(req));
+  if (!tok) return null;
+  const [rows] = await DB.pool.query(
+    'SELECT id, name, email, role, active, token_version, prefs, last_login_at, created_at FROM users WHERE id = ? LIMIT 1',
+    [tok.uid]
+  );
+  const row = rows[0];
+  if (!row || Number(row.active) !== 1 || Number(row.token_version) !== tok.ver) return null;
+  return {
+    id: Number(row.id),
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    active: true,
+    tokenVersion: Number(row.token_version),
+    prefs: parseJsonCol(row.prefs) || {},
+    lastLoginAt: row.last_login_at != null ? Number(row.last_login_at) : null,
+    createdAt: Number(row.created_at)
+  };
+}
+
+// limite de tentativas de login: 5 erros por IP a cada 15 minutos
 const FAILS = new Map();
-// o proxy (Traefik) acrescenta o IP real no fim do X-Forwarded-For; o começo pode ser forjado pelo cliente
 const clientIp = req => String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() || req.socket.remoteAddress;
-function loginBlocked(ip) { const f = FAILS.get(ip); if (f && f.until < Date.now()) { FAILS.delete(ip); return false; } return !!f && f.n >= 5; }
-function loginFailed(ip) { const f = FAILS.get(ip) || { n: 0, until: Date.now() + 15 * 60000 }; f.n++; FAILS.set(ip, f); }
+function loginBlocked(ip) {
+  const f = FAILS.get(ip);
+  if (f && f.until < Date.now()) { FAILS.delete(ip); return false; }
+  return !!f && f.n >= 5;
+}
+function loginFailed(ip) {
+  const f = FAILS.get(ip) || { n: 0, until: Date.now() + 15 * 60000 };
+  f.n++;
+  FAILS.set(ip, f);
+}
 
-/* ---------- utilidades ---------- */
+/* ---------- utilidades e validações ---------- */
 function httpErr(status, message) { const e = new Error(message); e.status = status; return e; }
 const countWords = s => s.trim().split(/\s+/).filter(Boolean).length;
 const cleanBody = s => String(s || '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-function shuffle(a) { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function shuffle(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
 
+function cleanEmail(s) {
+  const e = String(s || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(e) || e.length > 190) throw httpErr(400, 'Informe um e-mail válido.');
+  return e;
+}
+
+function cleanName(s) {
+  const n = String(s || '').trim().replace(/\s+/g, ' ').slice(0, 120);
+  if (!n) throw httpErr(400, 'Informe o nome.');
+  return n;
+}
+
+function checkPassword(s, label) {
+  const p = String(s || '');
+  if (p.length < 6) throw httpErr(400, (label || 'A senha') + ' precisa ter pelo menos 6 caracteres.');
+  if (p.length > 200) throw httpErr(400, (label || 'A senha') + ' é longa demais.');
+  return p;
+}
+
+function pubUser(row) {
+  return {
+    id: Number(row.id),
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    active: row.active === undefined ? true : !!Number(row.active),
+    prefs: parseJsonCol(row.prefs) || {},
+    lastLoginAt: row.last_login_at != null ? Number(row.last_login_at) : (row.lastLoginAt != null ? Number(row.lastLoginAt) : null),
+    createdAt: Number(row.created_at != null ? row.created_at : row.createdAt),
+    resultCount: row.result_count != null ? Number(row.result_count) : undefined,
+    textCount: row.text_count != null ? Number(row.text_count) : undefined
+  };
+}
+
+function rowToText(row, user) {
+  const isSeed = Number(row.is_seed) === 1;
+  const isOwner = row.user_id != null && Number(row.user_id) === user.id;
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    qs: parseJsonCol(row.qs),
+    source: row.source,
+    meta: parseJsonCol(row.meta),
+    model: row.model || undefined,
+    createdAt: Number(row.created_at),
+    shared: isSeed,
+    owned: isOwner,
+    canManage: user.role === 'admin' || isOwner
+  };
+}
+
+function sanitizePrefs(input, current) {
+  const out = { ...(current || {}) };
+  if (!input || typeof input !== 'object') return out;
+  if (['light', 'sepia', 'dark'].includes(input.theme)) out.theme = input.theme;
+  if (['open', 'collapsed'].includes(input.sidebar)) out.sidebar = input.sidebar;
+  if (input.read && typeof input.read === 'object') {
+    const r = { ...(out.read || {}) };
+    if ([17, 19, 21, 23].includes(Number(input.read.size))) r.size = Number(input.read.size);
+    if ([54, 62, 72].includes(Number(input.read.measure))) r.measure = Number(input.read.measure);
+    if ([1.6, 1.8, 2.05].includes(Number(input.read.leading))) r.leading = Number(input.read.leading);
+    if (typeof input.read.countdown === 'boolean') r.countdown = input.read.countdown;
+    out.read = r;
+  }
+  if (['50', '75', '100', 50, 75, 100].includes(input.pf_w)) out.pf_w = String(input.pf_w);
+  if (input.tr_bpm !== undefined) {
+    const bpm = Math.round(Number(input.tr_bpm));
+    if (Number.isFinite(bpm)) out.tr_bpm = Math.min(1000, Math.max(20, bpm));
+  }
+  if (input.tr_lvl && typeof input.tr_lvl === 'object') {
+    const lvls = { ...(out.tr_lvl || {}) };
+    for (const k of ['1', '2', '3', '4']) {
+      if (input.tr_lvl[k] !== undefined) {
+        const v = Math.round(Number(input.tr_lvl[k]));
+        if (Number.isFinite(v) && v >= 1 && v <= 10) lvls[k] = v;
+      }
+    }
+    out.tr_lvl = lvls;
+  }
+  if (typeof input.tr_help === 'boolean') out.tr_help = input.tr_help;
+  return out;
+}
+
+function requireAdmin(user) {
+  if (!user || user.role !== 'admin') throw httpErr(403, 'Acesso restrito a administradores.');
+}
+
+/* ---------- OpenRouter ---------- */
 function parseModelJSON(content) {
   let s = String(content).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
   try { return JSON.parse(s); } catch (e) { /* tenta recortar */ }
@@ -85,7 +210,6 @@ function parseModelJSON(content) {
   throw httpErr(502, 'O modelo respondeu em um formato inesperado. Tente de novo ou troque o OPENROUTER_MODEL no .env.');
 }
 
-/* ---------- OpenRouter ---------- */
 async function chat(messages, temperature) {
   if (!API_KEY) throw httpErr(400, 'A chave da OpenRouter não está configurada. Preencha OPENROUTER_API_KEY no arquivo .env e reinicie o servidor.');
   const call = async jsonMode => {
@@ -128,7 +252,6 @@ function validQuestions(obj) {
     const ops = p.opcoes.map(o => String(o).trim());
     const c = Number(p.correta);
     if (ops.some(o => !o) || new Set(ops.map(o => o.toLowerCase())).size !== 4 || !Number.isInteger(c) || c < 0 || c > 3) continue;
-    // embaralha no servidor: modelos tendem a repetir a posição da resposta certa
     const order = shuffle([0, 1, 2, 3]);
     out.push({ q: p.pergunta.trim(), o: order.map(i => ops[i]), a: order.indexOf(c), tipo: p.tipo === 'inferencia' ? 'inferencia' : 'literal' });
   }
@@ -193,6 +316,7 @@ function send(res, status, obj) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(body);
 }
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
@@ -201,6 +325,7 @@ function readBody(req) {
     req.on('error', reject);
   });
 }
+
 const newId = () => 't' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
 function checkText(title, body) {
   if (!title) throw httpErr(400, 'Informe um título.');
@@ -209,66 +334,270 @@ function checkText(title, body) {
   if (n > 6000) throw httpErr(400, 'O texto passa de 6.000 palavras. Divida-o em partes.');
 }
 
+async function getAdminUserById(id) {
+  const [rows] = await DB.pool.query(
+    `SELECT u.id, u.name, u.email, u.role, u.active, u.last_login_at, u.created_at,
+       (SELECT COUNT(*) FROM results r WHERE r.user_id = u.id) AS result_count,
+       (SELECT COUNT(*) FROM texts t WHERE t.user_id = u.id) AS text_count
+     FROM users u WHERE u.id = ? LIMIT 1`,
+    [id]
+  );
+  return rows[0] ? pubUser(rows[0]) : null;
+}
+
 async function api(req, res, url) {
   const p = url.pathname, m = req.method;
 
-  if (p === '/api/auth' && m === 'GET') return send(res, 200, { required: AUTH_ON, valid: authed(req) });
+  if (p === '/api/health' && m === 'GET') {
+    try {
+      await DB.pool.query('SELECT 1');
+      return send(res, 200, { ok: true });
+    } catch (e) {
+      return send(res, 503, { ok: false });
+    }
+  }
+
+  if (p === '/api/auth' && m === 'GET') {
+    const u = await getAuthUser(req);
+    return send(res, 200, { required: true, valid: !!u, user: u ? pubUser(u) : null });
+  }
+
   if (p === '/api/login' && m === 'POST') {
-    if (!AUTH_ON) return send(res, 200, { token: null });
     const ip = clientIp(req);
     if (loginBlocked(ip)) throw httpErr(429, 'Muitas tentativas erradas. Aguarde 15 minutos e tente de novo.');
     const b = await readBody(req);
-    if (!safeEqual(String(b.senha || ''), MASTER_PASSWORD)) {
+    const email = String(b.email || '').trim().toLowerCase();
+    const senha = String(b.senha || '');
+    if (!EMAIL_RE.test(email) || !senha) throw httpErr(400, 'Informe e-mail e senha.');
+    const [rows] = await DB.pool.query(
+      'SELECT id, name, email, password_hash, role, active, token_version, prefs, last_login_at, created_at FROM users WHERE email = ? LIMIT 1',
+      [email]
+    );
+    const row = rows[0];
+    const valid = row ? await verifyPassword(senha, row.password_hash) : false;
+    if (!row || !valid) {
       loginFailed(ip);
       await new Promise(r => setTimeout(r, 600));
-      throw httpErr(401, 'Senha incorreta.');
+      throw httpErr(401, 'E-mail ou senha incorretos.');
     }
+    if (Number(row.active) !== 1) throw httpErr(403, 'Esta conta está desativada. Fale com o administrador.');
     FAILS.delete(ip);
-    return send(res, 200, { token: makeToken() });
+    const now = Date.now();
+    await DB.pool.query('UPDATE users SET last_login_at = ? WHERE id = ?', [now, row.id]);
+    row.last_login_at = now;
+    return send(res, 200, { token: makeToken(row.id, row.token_version), user: pubUser(row) });
   }
-  if (!authed(req)) { const e = httpErr(401, 'Sessão inválida ou expirada. Entre de novo.'); e.auth = true; throw e; }
+
+  const user = await getAuthUser(req);
+  if (!user) {
+    const e = httpErr(401, 'Sessão inválida ou expirada. Entre de novo.');
+    e.auth = true;
+    throw e;
+  }
+
+  if (p === '/api/me' && m === 'GET') return send(res, 200, { user: pubUser(user) });
+
+  if (p === '/api/me/prefs' && m === 'PATCH') {
+    const b = await readBody(req);
+    const nextPrefs = sanitizePrefs(b, user.prefs);
+    await DB.pool.query('UPDATE users SET prefs = ?, updated_at = ? WHERE id = ?', [JSON.stringify(nextPrefs), Date.now(), user.id]);
+    return send(res, 200, { prefs: nextPrefs });
+  }
+
+  if (p === '/api/me/password' && m === 'POST') {
+    const b = await readBody(req);
+    const curPw = String(b.senhaAtual || '');
+    const newPw = checkPassword(b.novaSenha, 'A nova senha');
+    const [rows] = await DB.pool.query('SELECT password_hash, token_version FROM users WHERE id = ? LIMIT 1', [user.id]);
+    if (!rows[0] || !(await verifyPassword(curPw, rows[0].password_hash))) throw httpErr(400, 'A senha atual está incorreta.');
+    const hash = await hashPassword(newPw);
+    const nextVer = Number(rows[0].token_version) + 1;
+    await DB.pool.query('UPDATE users SET password_hash = ?, token_version = ?, updated_at = ? WHERE id = ?', [hash, nextVer, Date.now(), user.id]);
+    return send(res, 200, { ok: true, token: makeToken(user.id, nextVer) });
+  }
 
   if (p === '/api/status' && m === 'GET') return send(res, 200, { configured: !!API_KEY, model: MODEL, perguntas: N_PERGUNTAS });
 
+  /* ---------- resultados do usuário ---------- */
   if (p === '/api/resultados') {
-    if (m === 'GET') return send(res, 200, readJSON(F_RESULT));
-    if (m === 'POST') { const r = await readBody(req); if (!r || typeof r.ex !== 'string') throw httpErr(400, 'Resultado inválido.'); const all = readJSON(F_RESULT); all.push(r); writeJSON(F_RESULT, all); return send(res, 201, { ok: true }); }
-    if (m === 'DELETE') { writeJSON(F_RESULT, []); return send(res, 200, { ok: true }); }
+    if (m === 'GET') {
+      const [rows] = await DB.pool.query('SELECT ex, t, payload FROM results WHERE user_id = ? ORDER BY t ASC, id ASC', [user.id]);
+      return send(res, 200, rows.map(r => ({ ...(parseJsonCol(r.payload) || {}), ex: r.ex, t: Number(r.t) })));
+    }
+    if (m === 'POST') {
+      const r = await readBody(req);
+      if (!r || typeof r.ex !== 'string' || !VALID_EX.has(r.ex)) throw httpErr(400, 'Resultado inválido.');
+      const t = Number.isFinite(Number(r.t)) ? Math.round(Number(r.t)) : Date.now();
+      const payload = { ...r };
+      delete payload.ex;
+      delete payload.t;
+      await DB.pool.query('INSERT INTO results (user_id, ex, t, payload) VALUES (?, ?, ?, ?)', [user.id, r.ex, t, JSON.stringify(payload)]);
+      return send(res, 201, { ok: true });
+    }
+    if (m === 'DELETE') {
+      await DB.pool.query('DELETE FROM results WHERE user_id = ?', [user.id]);
+      return send(res, 200, { ok: true });
+    }
   }
 
-  if (p === '/api/textos' && m === 'GET') return send(res, 200, readJSON(F_TEXTOS));
+  /* ---------- textos (compartilhados + do usuário) ---------- */
+  if (p === '/api/textos' && m === 'GET') {
+    const [rows] = await DB.pool.query('SELECT * FROM texts WHERE is_seed = 1 OR user_id = ? ORDER BY created_at ASC, id ASC', [user.id]);
+    return send(res, 200, rows.map(r => rowToText(r, user)));
+  }
 
-  if (p === '/api/textos' && m === 'POST') { // cadastro manual
+  if (p === '/api/textos' && m === 'POST') {
     const b = await readBody(req);
     const title = String(b.title || '').trim().slice(0, 120), body = cleanBody(b.body);
     checkText(title, body);
-    const t = { id: newId(), title, body, qs: null, source: 'manual', createdAt: Date.now() };
-    let warning = null;
-    if (b.quiz) { try { t.qs = await generateQuiz(title, body); t.model = MODEL; } catch (e) { warning = 'Texto salvo, mas o questionário falhou: ' + e.message; } }
-    const all = readJSON(F_TEXTOS); all.push(t); writeJSON(F_TEXTOS, all);
-    return send(res, 201, { text: t, warning });
+    const isSeed = (user.role === 'admin' && !!b.shared) ? 1 : 0;
+    const ownerId = isSeed ? null : user.id;
+    let qs = null, model = null, warning = null;
+    if (b.quiz) {
+      try { qs = await generateQuiz(title, body); model = MODEL; }
+      catch (e) { warning = 'Texto salvo, mas o questionário falhou: ' + e.message; }
+    }
+    const id = newId(), now = Date.now();
+    await DB.pool.query(
+      'INSERT INTO texts (id, user_id, is_seed, title, body, qs, source, meta, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, ownerId, isSeed, title, body, qs ? JSON.stringify(qs) : null, 'manual', null, model, now]
+    );
+    const [rows] = await DB.pool.query('SELECT * FROM texts WHERE id = ? LIMIT 1', [id]);
+    return send(res, 201, { text: rowToText(rows[0], user), warning });
   }
 
-  if (p === '/api/textos/gerar' && m === 'POST') { // texto inédito + questionário
+  if (p === '/api/textos/gerar' && m === 'POST') {
     const b = await readBody(req);
     const tema = String(b.tema || '').trim().slice(0, 200);
     if (!tema) throw httpErr(400, 'Informe um tema.');
     const tipo = TIPOS[b.tipo] ? b.tipo : 'informativo', nivel = NIVEIS[b.nivel] ? b.nivel : 'medio';
     const palavras = Math.min(1500, Math.max(200, Number(b.palavras) || 400));
-    const g = await generateText({ tema, tipo, palavras, nivel }, readJSON(F_TEXTOS).map(t => t.title));
+    const [existingRows] = await DB.pool.query('SELECT title FROM texts WHERE is_seed = 1 OR user_id = ?', [user.id]);
+    const g = await generateText({ tema, tipo, palavras, nivel }, existingRows.map(t => t.title));
     const qs = await generateQuiz(g.title, g.body);
-    const t = { id: newId(), title: g.title, body: g.body, qs, source: 'ia', meta: { tema, tipo, nivel }, model: MODEL, createdAt: Date.now() };
-    const all = readJSON(F_TEXTOS); all.push(t); writeJSON(F_TEXTOS, all);
-    return send(res, 201, { text: t });
+    const isSeed = (user.role === 'admin' && !!b.shared) ? 1 : 0;
+    const ownerId = isSeed ? null : user.id;
+    const id = newId(), now = Date.now(), meta = { tema, tipo, nivel };
+    await DB.pool.query(
+      'INSERT INTO texts (id, user_id, is_seed, title, body, qs, source, meta, model, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, ownerId, isSeed, g.title, g.body, JSON.stringify(qs), 'ia', JSON.stringify(meta), MODEL, now]
+    );
+    const [rows] = await DB.pool.query('SELECT * FROM texts WHERE id = ? LIMIT 1', [id]);
+    return send(res, 201, { text: rowToText(rows[0], user) });
   }
 
   const mt = p.match(/^\/api\/textos\/([\w-]+)(\/questionario)?$/);
   if (mt) {
-    const all = readJSON(F_TEXTOS), i = all.findIndex(t => t.id === mt[1]);
-    if (i < 0) throw httpErr(404, 'Texto não encontrado.');
-    if (mt[2] && m === 'POST') { all[i].qs = await generateQuiz(all[i].title, all[i].body); all[i].model = MODEL; const fresh = readJSON(F_TEXTOS), j = fresh.findIndex(t => t.id === mt[1]); if (j < 0) throw httpErr(404, 'Texto não encontrado.'); fresh[j] = all[i]; writeJSON(F_TEXTOS, fresh); return send(res, 200, { text: all[i] }); }
-    if (!mt[2] && m === 'DELETE') { all.splice(i, 1); writeJSON(F_TEXTOS, all); return send(res, 200, { ok: true }); }
+    const [rows] = await DB.pool.query('SELECT * FROM texts WHERE id = ? LIMIT 1', [mt[1]]);
+    const row = rows[0];
+    if (!row) throw httpErr(404, 'Texto não encontrado.');
+    const isSeed = Number(row.is_seed) === 1;
+    const isOwner = row.user_id != null && Number(row.user_id) === user.id;
+    if (!isSeed && !isOwner && user.role !== 'admin') throw httpErr(404, 'Texto não encontrado.');
+    if (!isOwner && user.role !== 'admin') throw httpErr(403, 'Você não tem permissão para alterar este texto.');
+
+    if (mt[2] && m === 'POST') {
+      const qs = await generateQuiz(row.title, row.body);
+      await DB.pool.query('UPDATE texts SET qs = ?, model = ? WHERE id = ?', [JSON.stringify(qs), MODEL, row.id]);
+      const [fresh] = await DB.pool.query('SELECT * FROM texts WHERE id = ? LIMIT 1', [row.id]);
+      if (!fresh[0]) throw httpErr(404, 'Texto não encontrado.');
+      return send(res, 200, { text: rowToText(fresh[0], user) });
+    }
+    if (!mt[2] && m === 'DELETE') {
+      await DB.pool.query('DELETE FROM texts WHERE id = ?', [row.id]);
+      return send(res, 200, { ok: true });
+    }
   }
+
+  /* ---------- administração de usuários ---------- */
+  if (p === '/api/admin/users' && m === 'GET') {
+    requireAdmin(user);
+    const [rows] = await DB.pool.query(
+      `SELECT u.id, u.name, u.email, u.role, u.active, u.last_login_at, u.created_at,
+         (SELECT COUNT(*) FROM results r WHERE r.user_id = u.id) AS result_count,
+         (SELECT COUNT(*) FROM texts t WHERE t.user_id = u.id) AS text_count
+       FROM users u
+       ORDER BY u.role = 'admin' DESC, u.created_at ASC, u.id ASC`
+    );
+    return send(res, 200, rows.map(pubUser));
+  }
+
+  if (p === '/api/admin/users' && m === 'POST') {
+    requireAdmin(user);
+    const b = await readBody(req);
+    const name = cleanName(b.name);
+    const email = cleanEmail(b.email);
+    const password = checkPassword(b.password);
+    const role = b.role === 'admin' ? 'admin' : 'user';
+    const hash = await hashPassword(password);
+    const now = Date.now();
+    try {
+      const [r] = await DB.pool.query(
+        'INSERT INTO users (name, email, password_hash, role, active, token_version, prefs, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 1, ?, ?, ?)',
+        [name, email, hash, role, JSON.stringify({}), now, now]
+      );
+      return send(res, 201, { user: await getAdminUserById(r.insertId) });
+    } catch (e) {
+      if (e.code === 'ER_DUP_ENTRY') throw httpErr(409, 'Já existe um usuário cadastrado com este e-mail.');
+      throw e;
+    }
+  }
+
+  const mu = p.match(/^\/api\/admin\/users\/(\d+)$/);
+  if (mu) {
+    requireAdmin(user);
+    const targetId = Number(mu[1]);
+    const [existingRows] = await DB.pool.query('SELECT * FROM users WHERE id = ? LIMIT 1', [targetId]);
+    const target = existingRows[0];
+    if (!target) throw httpErr(404, 'Usuário não encontrado.');
+
+    if (m === 'PATCH') {
+      const b = await readBody(req);
+      const sets = [], params = [];
+      let bumpToken = false;
+
+      if (b.name !== undefined) { sets.push('name = ?'); params.push(cleanName(b.name)); }
+      if (b.email !== undefined) { sets.push('email = ?'); params.push(cleanEmail(b.email)); }
+      if (b.role !== undefined) {
+        const nextRole = b.role === 'admin' ? 'admin' : 'user';
+        if (targetId === user.id && nextRole !== 'admin') throw httpErr(400, 'Você não pode remover o próprio perfil de administrador.');
+        if (nextRole !== target.role) bumpToken = true;
+        sets.push('role = ?');
+        params.push(nextRole);
+      }
+      if (b.active !== undefined) {
+        const nextActive = b.active ? 1 : 0;
+        if (targetId === user.id && !nextActive) throw httpErr(400, 'Você não pode desativar a própria conta.');
+        if (!nextActive && Number(target.active) === 1) bumpToken = true;
+        sets.push('active = ?');
+        params.push(nextActive);
+      }
+      if (b.password !== undefined && String(b.password) !== '') {
+        const hash = await hashPassword(checkPassword(b.password));
+        sets.push('password_hash = ?');
+        params.push(hash);
+        bumpToken = true;
+      }
+      if (!sets.length) return send(res, 200, { user: await getAdminUserById(targetId) });
+      if (bumpToken) sets.push('token_version = token_version + 1');
+      sets.push('updated_at = ?');
+      params.push(Date.now(), targetId);
+      try {
+        await DB.pool.query('UPDATE users SET ' + sets.join(', ') + ' WHERE id = ?', params);
+      } catch (e) {
+        if (e.code === 'ER_DUP_ENTRY') throw httpErr(409, 'Já existe um usuário cadastrado com este e-mail.');
+        throw e;
+      }
+      return send(res, 200, { user: await getAdminUserById(targetId) });
+    }
+
+    if (m === 'DELETE') {
+      if (targetId === user.id) throw httpErr(400, 'Você não pode excluir a própria conta.');
+      await DB.pool.query('DELETE FROM users WHERE id = ?', [targetId]);
+      return send(res, 200, { ok: true });
+    }
+  }
+
   throw httpErr(404, 'Rota não encontrada.');
 }
 
@@ -286,17 +615,39 @@ function serveStatic(req, res, url) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname.startsWith('/api/')) {
-    api(req, res, url).catch(e => { if (!e.status) console.error(e); send(res, e.status || 500, { error: e.status ? e.message : 'Erro interno no servidor. Veja o terminal.', auth: e.auth || undefined }); });
+    api(req, res, url).catch(e => {
+      if (!e.status) console.error(e);
+      send(res, e.status || 500, { error: e.status ? e.message : 'Erro interno no servidor. Veja o terminal.', auth: e.auth || undefined });
+    });
   } else if (req.method === 'GET' || req.method === 'HEAD') serveStatic(req, res, url);
   else { res.writeHead(405); res.end(); }
 });
+
 server.on('error', e => {
   if (e.code === 'EADDRINUSE') console.error('A porta ' + PORT + ' já está em uso. Mude PORT no .env ou feche o outro programa.');
   else console.error(e);
   process.exit(1);
 });
-server.listen(PORT, HOST, () => {
-  console.log('Sacada rodando em http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + PORT);
-  console.log(AUTH_ON ? 'Login ativado (MASTER_PASSWORD definida).' : 'MASTER_PASSWORD vazia no .env: acesso sem login.');
-  console.log(API_KEY ? 'OpenRouter configurada. Modelo: ' + MODEL : 'OPENROUTER_API_KEY vazia no .env: geração de textos e questionários desativada.');
+
+async function main() {
+  DB = await initDb({ rootDir: ROOT });
+  server.listen(PORT, HOST, () => {
+    console.log('Sacada rodando em http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + PORT);
+    console.log('Persistência MySQL conectada. Acesso restrito a usuários cadastrados.');
+    console.log(API_KEY ? 'OpenRouter configurada. Modelo: ' + MODEL : 'OPENROUTER_API_KEY vazia no .env: geração de textos e questionários desativada.');
+  });
+}
+
+function shutdown() {
+  server.close(() => {
+    if (DB) DB.close().finally(() => process.exit(0));
+    else process.exit(0);
+  });
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+main().catch(e => {
+  console.error('Erro ao iniciar o Sacada:', e.message);
+  process.exit(1);
 });

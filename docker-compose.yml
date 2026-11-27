@@ -1,0 +1,43 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sacada}
+      MYSQL_USER: ${MYSQL_USER:-sacada}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-sacada}
+    volumes:
+      - sacada-mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-rootpass}"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      PORT: 3000
+      HOST: 0.0.0.0
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: ${MYSQL_USER:-sacada}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-sacada}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-sacada}
+      ADMIN_NAME: ${ADMIN_NAME:-Administrador}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@sacada.local}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-troque-esta-senha}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.5-flash}
+      QUIZ_PERGUNTAS: ${QUIZ_PERGUNTAS:-10}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+
+volumes:
+  sacada-mysql:

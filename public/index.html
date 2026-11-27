@@ -3,608 +3,828 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sacada Leitura Rápida</title>
-<script>(function(){var t='light';try{t=localStorage.getItem('sacada_theme')||'light'}catch(e){}document.documentElement.dataset.theme=t})()</script>
+<title>Sacada — Treinador de Leitura Rápida</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23F8F6F1'/%3E%3Cpath d='M5 21 Q16 5 27 21' fill='none' stroke='%23B44B24' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='5' cy='21' r='2.6' fill='%231C1917'/%3E%3Ccircle cx='27' cy='21' r='2.6' fill='%231C1917'/%3E%3C/svg%3E">
+<script>(function(){
+  var d=document.documentElement;
+  try{
+    var t=localStorage.getItem('sacada_theme');
+    d.dataset.theme=(t==='dark'||t==='sepia'||t==='light')?t:'light';
+    var sb=localStorage.getItem('sacada_sidebar');
+    if(sb==='collapsed'||sb==='open')d.dataset.sidebar=sb;
+    var r=JSON.parse(localStorage.getItem('sacada_read')||'null');
+    if(r){
+      if(r.size)d.style.setProperty('--read-size',r.size+'px');
+      if(r.measure)d.style.setProperty('--read-measure',r.measure+'ch');
+      if(r.leading)d.style.setProperty('--read-leading',String(r.leading));
+    }
+  }catch(e){d.dataset.theme='light'}
+})()</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,500&display=swap">
-<style>
-/* Design system no estilo shadcn/ui: neutros zinc, Geist na interface, cantos arredondados,
-   bordas finas, sombras discretas e anel de foco visível. O texto de leitura continua em serifa (Literata). */
-:root{
-  --bg:#FAFAFA; --surface:#FFFFFF; --soft:#F4F4F5; --ink:#09090B; --muted:#71717A; --line:#E4E4E7; --input:#E4E4E7;
-  --primary:#18181B; --primary-ink:#FAFAFA;
-  --accent:#4F46E5; --accent-ink:#FFFFFF; --ring:rgba(79,70,229,.35);
-  --mark:#FDE047; --mark-ink:#09090B;
-  --good:#16A34A; --bad:#DC2626; --band:rgba(79,70,229,.07);
-  --shadow-sm:0 1px 2px rgba(9,9,11,.05);
-  --shadow:0 1px 3px rgba(9,9,11,.08),0 1px 2px -1px rgba(9,9,11,.06);
-  --shadow-lg:0 10px 30px -10px rgba(9,9,11,.18),0 4px 10px -6px rgba(9,9,11,.08);
-  --r-sm:6px; --r:8px; --r-lg:12px;
-  --read:'Literata',Georgia,'Times New Roman',serif;
-  --ui:'Geist',system-ui,-apple-system,'Segoe UI',sans-serif;
-  --mono:'Geist Mono',ui-monospace,Menlo,Consolas,monospace;
-  color-scheme:light;
-}
-:root[data-theme="dark"]{
-  --bg:#09090B; --surface:#111113; --soft:#1C1C1F; --ink:#FAFAFA; --muted:#A1A1AA; --line:#27272A; --input:#3F3F46;
-  --primary:#FAFAFA; --primary-ink:#18181B;
-  --accent:#818CF8; --accent-ink:#09090B; --ring:rgba(129,140,248,.4);
-  --mark:#FACC15; --mark-ink:#09090B;
-  --good:#4ADE80; --bad:#F87171; --band:rgba(129,140,248,.1);
-  --shadow-sm:0 1px 2px rgba(0,0,0,.4); --shadow:0 1px 3px rgba(0,0,0,.5); --shadow-lg:0 12px 32px -12px rgba(0,0,0,.7);
-  color-scheme:dark }
-
-*{box-sizing:border-box}
-[hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--ui);font-size:15px;line-height:1.55;
-  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
-.wrap{max-width:1080px;margin:0 auto;padding-block:0 80px;
-  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
-a{color:var(--accent);text-underline-offset:3px}
-:focus{outline:none}
-:focus-visible{outline:none;box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ring)}
-::selection{background:var(--ring)}
-h1,h2,h3{font-family:var(--ui);font-weight:600;line-height:1.2;letter-spacing:-.02em;text-wrap:balance;margin:0}
-h1{font-size:clamp(24px,3.6vw,30px);letter-spacing:-.03em} h2{font-size:19px} h3{font-size:15.5px;letter-spacing:-.01em}
-p{margin:0}
-.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
-
-/* topo: barra fixa translúcida com abas segmentadas */
-.top{position:sticky;top:0;z-index:20;display:flex;flex-direction:column;gap:12px;margin:0 -16px 28px;padding:14px 16px 12px;
-  background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:saturate(1.6) blur(12px);-webkit-backdrop-filter:saturate(1.6) blur(12px);
-  border-bottom:1px solid var(--line)}
-.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.brand b{font-family:var(--ui);font-weight:700;font-size:19px;letter-spacing:-.03em}
-.brand svg{width:36px;height:15px}
-.brand span{color:var(--muted);font-size:13.5px}
-.navscroll{overflow-x:auto;scrollbar-width:none}
-.navscroll::-webkit-scrollbar{display:none}
-nav{display:inline-flex;align-items:center;gap:2px;min-width:max-content;padding:4px;background:var(--soft);border-radius:var(--r-lg)}
-nav a{padding:6px 12px;text-decoration:none;color:var(--muted);font-weight:500;font-size:13.5px;border-radius:var(--r);white-space:nowrap;transition:color .15s,background .15s,box-shadow .15s}
-nav a:hover{color:var(--ink)}
-nav a[aria-current="page"]{color:var(--ink);background:var(--surface);box-shadow:var(--shadow)}
-nav a#home{display:inline-flex;align-items:center;gap:6px}
-nav i{width:1px;height:16px;background:var(--input);margin:0 6px}
-
-/* blocos */
-.view{display:flex;flex-direction:column;gap:20px;animation:fade .2s ease-out}
-@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
-.lead{color:var(--muted);max-width:68ch;font-size:15px}
-.label{font-size:13px;color:var(--muted);font-weight:500}
-.panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:20px;box-shadow:var(--shadow-sm)}
-.controls{display:flex;flex-wrap:wrap;gap:14px 16px;align-items:flex-end}
-.ctl{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink);font-weight:500;min-width:0}
-.ctl select,.ctl input[type=text],.ctl input[type=password],textarea{font:inherit;font-size:14px;font-weight:400;color:var(--ink);background:var(--surface);
-  border:1px solid var(--input);border-radius:var(--r);padding:0 12px;height:36px;max-width:100%;box-shadow:var(--shadow-sm);transition:border-color .15s,box-shadow .15s}
-.ctl select{appearance:none;-webkit-appearance:none;padding-right:34px;cursor:pointer;
-  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2371717A' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat:no-repeat;background-position:right 10px center}
-.ctl select:focus-visible,.ctl input:focus-visible,textarea:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--ring)}
-.ctl input[type=range]{width:180px;max-width:100%;accent-color:var(--primary);height:36px}
-.ctl output{font-family:var(--mono);color:var(--ink);font-size:13px}
-.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px;height:36px}
-.chk input{accent-color:var(--primary);width:16px;height:16px}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;font:inherit;font-weight:500;font-size:14px;height:36px;padding:0 16px;
-  border-radius:var(--r);border:1px solid var(--input);background:var(--surface);color:var(--ink);cursor:pointer;box-shadow:var(--shadow-sm);
-  transition:background .15s,border-color .15s,opacity .15s,transform .05s;white-space:nowrap}
-.btn:hover{background:var(--soft)}
-.btn:active{transform:translateY(1px)}
-.btn.primary{background:var(--primary);color:var(--primary-ink);border-color:transparent}
-.btn.primary:hover{background:color-mix(in srgb,var(--primary) 88%,var(--bg))}
-.btn.danger{color:var(--bad)}
-.btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,var(--surface));border-color:color-mix(in srgb,var(--bad) 35%,var(--input))}
-.btn:disabled{opacity:.5;cursor:default;pointer-events:none}
-.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.result{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:var(--r-lg);padding:14px 18px;display:flex;flex-direction:column;gap:4px;box-shadow:var(--shadow-sm)}
-.result strong{font-family:var(--mono);font-size:22px;font-weight:600;letter-spacing:-.02em}
-.result span{color:var(--muted);font-size:14px}
-.note{font-size:13.5px;color:var(--muted)}
-.bar{height:6px;background:var(--soft);border-radius:999px;overflow:hidden}
-.bar div{height:100%;width:0;background:var(--accent);border-radius:999px;transition:width .2s linear}
-
-/* dashboard */
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
-.stat{padding:16px 18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);display:flex;flex-direction:column;gap:4px;min-width:0}
-.stat b{font-family:var(--ui);font-size:28px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
-.stat small{color:var(--muted);font-size:12.5px}
-.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:20px;align-items:start}
-.two>*{min-width:0;display:flex;flex-direction:column;gap:12px}
-.steps{list-style:none;margin:-6px;padding:0;display:flex;flex-direction:column}
-.steps li{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:10px 10px;border-radius:var(--r);transition:background .15s}
-.steps li:hover{background:var(--soft)}
-.steps .tick{width:18px;height:18px;border:1.5px solid var(--input);border-radius:50%;margin-top:2px;position:relative}
-.steps li.done .tick{background:var(--good);border-color:var(--good)}
-.steps li.done .tick::after{content:"";position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.steps a{font-weight:500;text-decoration:none;color:var(--ink)}
-.steps a:hover{color:var(--accent)}
-.steps small{display:block;color:var(--muted);font-size:13px}
-.steps .min{font-family:var(--mono);font-size:12px;color:var(--muted);background:var(--soft);padding:2px 8px;border-radius:999px;margin-top:1px}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
-.legend i{display:inline-block;width:18px;height:0;border-top:2px solid var(--accent);vertical-align:middle;margin-right:6px}
-.legend i.e{border-top:2px dashed var(--good)}
-.legend i.m{border-top:3px solid var(--ink);opacity:.45}
-#chart{padding:4px 0 0}
-#chart svg{display:block;width:100%;height:auto}
-
-/* texto de leitura */
-.paper{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:clamp(20px,4vw,40px);box-shadow:var(--shadow)}
-.reading{font-family:var(--read);font-size:19px;line-height:1.75;max-width:64ch;margin:0 auto;display:flex;flex-direction:column;gap:1em}
-#guia-box{max-height:min(62vh,560px);overflow-y:auto;position:relative;scroll-behavior:smooth}
-#guia-box .gg{white-space:nowrap}
-#guia-box span.on{background:var(--mark);color:var(--mark-ink);box-shadow:0 0 0 .16em var(--mark);border-radius:2px}
-#guia-box span.read{color:var(--muted)}
-#guia-box.erase span.read{opacity:.12}
-
-/* rsvp */
-.rsvp{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);height:210px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;overflow:hidden;font-family:var(--read);font-size:clamp(28px,6.4vw,54px);white-space:pre}
-.rsvp.multi{font-size:clamp(19px,4.4vw,40px)}
-.rsvp::before,.rsvp::after{content:"";position:absolute;left:50%;width:2px;height:22px;background:var(--input);border-radius:2px}
-.rsvp::before{top:26px}.rsvp::after{bottom:26px}
-.rsvp .pre{text-align:right}.rsvp .piv{color:var(--bad)}.rsvp.multi .piv{color:inherit}
-
-/* schulte */
-#sch-grid{display:grid;gap:6px;width:min(100%,460px);margin:0 auto}
-#sch-grid button{aspect-ratio:1;font-family:var(--mono);font-size:clamp(15px,4vw,24px);font-weight:600;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-sm);cursor:pointer;padding:0;transition:background .12s,opacity .2s,transform .05s}
-#sch-grid button:hover{background:var(--soft)}
-#sch-grid button:active{transform:scale(.97)}
-#sch-grid button.hit{opacity:.3;box-shadow:none}
-#sch-grid button.miss{background:var(--bad);color:#fff;border-color:var(--bad)}
-#sch-grid button.idle{background:var(--soft);border-style:dashed;box-shadow:none}
-.timer{font-family:var(--mono);font-size:20px;font-weight:500;font-variant-numeric:tabular-nums;background:var(--soft);padding:4px 12px;border-radius:var(--r)}
-
-/* flash e periferia */
-.stage{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);height:200px;overflow:hidden}
-#fl-disp{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--mono);font-size:clamp(22px,5.4vw,40px);letter-spacing:.04em;text-align:center;padding:0 10px}
-#fl-in{font-family:var(--mono);font-size:16px;width:min(100%,360px);height:40px;padding:0 12px;border:1px solid var(--input);border-radius:var(--r);background:var(--surface);color:var(--ink);box-shadow:var(--shadow-sm)}
-#fl-in:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--ring)}
-.fb{min-height:1.6em;font-weight:500;font-size:14px}
-.ok{color:var(--good)}.no{color:var(--bad)}
-#pf-dot{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px var(--band)}
-#pf-wctl{display:none}
-@media (min-width:900px){#pf-wctl{display:flex}#pf-stage{width:var(--pf-w,100%);margin-left:auto;margin-right:auto}}
-.pf-item{position:absolute;top:50%;transform:translate(-50%,-50%);font-family:var(--mono);font-size:22px;font-weight:600;letter-spacing:.06em}
-
-/* busca */
-#bs-grid{display:flex;flex-wrap:wrap;gap:8px}
-#bs-grid button{font-family:var(--read);font-size:17px;padding:6px 12px;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow-sm);cursor:pointer;transition:background .12s}
-#bs-grid button:hover{background:var(--soft)}
-#bs-grid button.found{background:var(--mark);color:var(--mark-ink);border-color:var(--mark)}
-#bs-grid button.miss{border-color:var(--bad);color:var(--bad);background:color-mix(in srgb,var(--bad) 8%,var(--surface))}
-.target{font-family:var(--read);font-size:20px;font-weight:600;background:var(--mark);color:var(--mark-ink);padding:1px 10px;border-radius:var(--r-sm)}
-
-/* perguntas: alternativas como opções clicáveis */
-fieldset{border:0;padding:16px 0 4px;margin:0;display:flex;flex-direction:column;gap:6px;min-width:0}
-fieldset+fieldset{border-top:1px solid var(--line)}
-legend{font-weight:600;padding:0;float:left;width:100%;margin-bottom:8px}
-fieldset label{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;clear:both;padding:9px 12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);cursor:pointer;transition:background .12s,border-color .12s}
-fieldset label:hover{background:var(--soft)}
-fieldset label:has(input:checked){border-color:var(--accent);background:var(--band)}
-fieldset input{accent-color:var(--accent);margin-top:4px}
-label.right{color:var(--good);font-weight:600;border-color:var(--good)!important;background:color-mix(in srgb,var(--good) 9%,var(--surface))!important}
-label.wrong{color:var(--bad);text-decoration:line-through;border-color:color-mix(in srgb,var(--bad) 45%,var(--line))!important;background:color-mix(in srgb,var(--bad) 7%,var(--surface))!important}
-
-/* fundamentos e tabelas */
-.prose{display:flex;flex-direction:column;gap:14px;max-width:68ch}
-.prose h2{margin-top:18px}
-.fund-link{display:flex;align-items:center;gap:14px;padding:16px 18px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);color:var(--ink);text-decoration:none;transition:border-color .15s,box-shadow .15s}
-.fund-link:hover{border-color:var(--accent);box-shadow:var(--shadow)}
-.fund-link .ic{width:20px;height:20px;color:var(--accent)}
-.fund-link .chev{color:var(--muted)}
-.fund-link span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
-.fund-link small{color:var(--muted);font-size:13px}
-.prose ul,.prose ol{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
-.fig{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px;display:flex;flex-direction:column;gap:8px;box-shadow:var(--shadow-sm)}
-.fig svg{width:100%;height:auto;display:block}
-.tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm)}
-table{border-collapse:collapse;width:100%;font-size:14px}
-th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
-tr:last-child td{border-bottom:0}
-tbody tr:hover td,tr:not(:first-child):hover td{background:var(--soft)}
-th{font-size:13px;color:var(--muted);font-weight:500;background:color-mix(in srgb,var(--soft) 55%,var(--surface));white-space:nowrap}
-td.mono{white-space:nowrap;color:var(--muted);font-size:13px}
-textarea{width:100%;height:auto;min-height:240px;padding:10px 12px;font-family:var(--read);font-size:16px;line-height:1.6;resize:vertical}
-
-@media (max-width:760px){
-  .stats{grid-template-columns:1fr 1fr}
-  .two{grid-template-columns:minmax(0,1fr)}
-  .reading{font-size:18px}
-  .brand span{display:none}
-}
-@media (prefers-reduced-motion:reduce){ #guia-box{scroll-behavior:auto} .view{animation:none} *{transition:none!important} }
-.top-acts{display:flex;align-items:center;gap:6px;margin-left:auto}
-.top-acts .btn{font-size:13px;height:32px;padding:0 12px;text-decoration:none}
-.top-acts a.btn[aria-current="page"]{background:var(--soft);border-color:var(--input)}
-#theme{width:32px;padding:0}
-.btn.sm{font-size:13px;height:30px;padding:0 10px}
-.aistat{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--muted);background:var(--soft);padding:4px 12px;border-radius:999px;width:fit-content}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--bad);display:inline-block;box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 20%,transparent)}
-.dot.on{background:var(--good);box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 20%,transparent)}
-.wait{color:var(--muted)}
-.panel .ctl input[type=text],.panel .ctl textarea{width:100%}
-.ctl input[type=file]{font:inherit;font-size:13px;color:var(--muted);max-width:100%}
-.ctl input[type=file]::file-selector-button{font:inherit;font-weight:500;font-size:13px;height:32px;padding:0 12px;margin-right:10px;border:1px solid var(--input);border-radius:var(--r);background:var(--surface);color:var(--ink);cursor:pointer}
-#la-body{min-height:150px}
-.acts{flex-wrap:nowrap;gap:6px}
-#boot-err{margin-top:16px;padding:12px 16px;border:1px solid color-mix(in srgb,var(--bad) 40%,var(--line));background:color-mix(in srgb,var(--bad) 7%,var(--surface));border-radius:var(--r-lg)}
-
-/* histórico: evolução por exercício */
-.hs-sub{margin-top:16px}
-.evo{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:4px 0 24px}
-.evo .panel{display:flex;flex-direction:column;gap:4px;min-width:0;padding:18px}
-.evo-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.evo-h a{color:var(--ink);text-decoration:none}
-.evo-h a:hover{color:var(--accent)}
-.evo-h small{background:var(--soft);padding:2px 8px;border-radius:999px}
-.evo-h small,.evo small,.evo p{color:var(--muted);font-size:12.5px}
-.evo .big{font-family:var(--ui);font-size:26px;font-weight:600;letter-spacing:-.03em;margin-top:6px}
-.evo .spark{width:100%;height:44px;margin:8px 0 4px;display:block}
-.evo .delta{font-weight:600}
-.evo .delta.up{color:var(--good)} .evo .delta.down{color:var(--bad)}
-.hs-head{justify-content:space-between;align-items:flex-end;margin-bottom:4px}
-
-/* treinos */
-.tr-pick{display:flex;flex-direction:column;gap:20px}
-.tr-mods{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.tr-mod{text-align:left;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:18px;box-shadow:var(--shadow-sm);
-  cursor:pointer;display:flex;flex-direction:column;gap:6px;transition:border-color .15s,box-shadow .15s,transform .1s}
-.tr-mod:hover{border-color:var(--accent);box-shadow:var(--shadow)}
-.tr-mod:active{transform:translateY(1px)}
-.tr-mod .n{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:600;text-transform:uppercase;letter-spacing:.06em}
-.tr-mod b{font-size:16px;letter-spacing:-.01em}
-.tr-mod small{color:var(--muted);font-size:13px}
-.tr-mod .tags{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-.tr-mod .tags span{background:var(--soft);color:var(--muted);font-size:12px;padding:2px 8px;border-radius:999px}
-.tr-bar{display:flex;flex-direction:column;gap:10px;margin:-12px 0 10px}
-.tr-head,.tr-ctl,.tr-metro,.tr-clock{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.tr-head h2{font-size:16px;margin-right:auto}
-.tr-ctl{justify-content:space-between;gap:10px 16px}
-.tr-levels{display:inline-flex;align-items:center;flex-wrap:wrap;gap:2px;padding:3px;background:var(--soft);border-radius:var(--r)}
-.tr-levels>span{font-size:12px;color:var(--muted);padding:0 6px 0 4px}
-.tr-levels button{font-family:var(--mono);font-size:13px;font-weight:500;min-width:28px;height:26px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer}
-.tr-levels button:hover{color:var(--ink)}
-.tr-levels button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
-#tr-bpm-r{width:220px;max-width:38vw;accent-color:var(--primary)}
-.tr-bpm{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
-.tr-bpm input{width:76px;height:32px;font-family:var(--mono);font-size:15px;text-align:right;color:var(--ink);background:var(--surface);border:1px solid var(--input);border-radius:var(--r);padding:0 8px;box-shadow:var(--shadow-sm)}
-.tr-bpm input:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px var(--ring)}
-.tr-beat{width:12px;height:12px;border-radius:50%;background:var(--soft);border:1px solid var(--input)}
-.tr-beat.on{background:var(--accent);border-color:var(--accent);box-shadow:0 0 0 4px var(--band)}
-#tr-metro.on{border-color:var(--accent);color:var(--accent)}
-.tr-time{font-size:22px;font-weight:600;min-width:6ch;text-align:right;letter-spacing:-.02em}
-#tr-msg{min-height:1.3em;font-size:12.5px}
-.tr-grid{display:grid;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow-sm);overflow:hidden;
-  font-family:var(--ui);font-weight:500;line-height:1.5;font-variant-numeric:tabular-nums;font-size:18px}
-@media (min-width:900px){.tr-grid{width:75%;margin-left:auto;margin-right:auto}}
-.tr-grid span{padding:0 .7em;text-align:left;white-space:nowrap;overflow:hidden;border-right:1px solid var(--line)}
-.tr-grid span.last{border-right:0}
-.tr-grid span.alt{background:color-mix(in srgb,var(--soft) 65%,var(--surface))}
-.ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
-
-/* modal */
-dialog.modal{padding:0;width:min(640px,calc(100vw - 32px));max-height:calc(100dvh - 32px);border:1px solid var(--line);border-radius:var(--r-lg);
-  background:var(--surface);color:var(--ink);box-shadow:var(--shadow-lg);overflow:hidden;flex-direction:column}
-dialog.modal[open]{display:flex;animation:pop .18s ease-out}
-dialog.modal::backdrop{background:rgba(9,9,11,.5);backdrop-filter:blur(2px)}
-@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
-.modal-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--line)}
-.modal-h h2{font-size:18px}
-.modal-x{width:32px;padding:0;box-shadow:none;border-color:transparent}
-.modal-b{padding:18px 20px 8px;overflow-y:auto;display:flex;flex-direction:column;gap:12px;font-size:14.5px;line-height:1.6}
-.modal-b h3{font-size:15px;margin-top:8px}
-.modal-b ol,.modal-b ul{margin:0;padding-left:1.25em;display:flex;flex-direction:column;gap:6px}
-.modal-b li::marker{color:var(--muted)}
-.modal-f{display:flex;justify-content:flex-end;padding:12px 20px;border-top:1px solid var(--line)}
-.mv{display:grid;grid-template-columns:128px 1fr;gap:16px;align-items:start;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:color-mix(in srgb,var(--soft) 50%,var(--surface))}
-.mv svg{width:128px;height:70px;display:block;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm)}
-.mv .w rect{fill:var(--input)}
-.mv .a{fill:none;stroke:var(--accent);stroke-width:2;stroke-linecap:round}
-.mv .j{fill:none;stroke:var(--muted);stroke-width:1.2;stroke-dasharray:3 3}
-.mv marker path{fill:var(--accent)}
-.mv h4{margin:0 0 4px;font-size:14.5px}
-.mv p{color:var(--muted);font-size:14px}
-@media (max-width:520px){.mv{grid-template-columns:1fr}.mv svg{width:100%;max-width:220px;height:auto}}
-
-/* login */
-body.locked .wrap{display:none}
-body:not(.locked) #login{display:none}
-#login{min-height:100vh;display:grid;place-items:center;padding:16px;
-  background:radial-gradient(1200px 500px at 50% -10%,var(--band),transparent 70%),var(--bg)}
-#login form{width:100%;max-width:380px;display:flex;flex-direction:column;gap:18px;padding:28px;box-shadow:var(--shadow-lg)}
-#login .brand{display:flex;align-items:center;gap:10px}
-#login .brand b{font-size:22px}
-#login .brand svg{width:40px;height:16px}
-#login input[type=password]{width:100%;height:40px;font-size:15px}
-#login .btn{height:40px;width:100%}
-#login .fb{min-height:1.4em;font-size:13.5px}
-</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<script src="/app.js" defer></script>
 </head>
 <body class="locked">
+
+<!-- LOGIN -->
 <div id="login">
+  <div class="login-theme">
+    <div class="theme-seg" role="group" aria-label="Tema visual">
+      <button type="button" data-theme-opt="light" aria-pressed="true" title="Tema Papel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>Papel</button>
+      <button type="button" data-theme-opt="sepia" aria-pressed="false" title="Tema Sépia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>Sépia</button>
+      <button type="button" data-theme-opt="dark" aria-pressed="false" title="Tema Noite"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>Noite</button>
+    </div>
+  </div>
   <form class="panel" id="lg-form" autocomplete="on">
     <div class="brand">
-      <svg viewBox="0 0 44 18" aria-hidden="true"><path d="M5 14 Q22 -6 39 14" fill="none" stroke="var(--accent)" stroke-width="1.6"/><circle cx="5" cy="14" r="3" fill="var(--ink)"/><circle cx="39" cy="14" r="3" fill="var(--ink)"/></svg>
+      <svg viewBox="0 0 44 18" aria-hidden="true"><path d="M5 14 Q22 -6 39 14" fill="none" stroke="var(--accent)" stroke-width="1.8"/><circle cx="5" cy="14" r="3" fill="var(--ink)"/><circle cx="39" cy="14" r="3" fill="var(--ink)"/></svg>
       <b>Sacada</b>
     </div>
-    <label class="ctl">Senha de acesso
-      <input type="password" id="lg-pass" autocomplete="current-password" required autofocus>
+    <p class="note">Treino de leitura rápida. Acesso exclusivo para usuários cadastrados pelo administrador.</p>
+    <label class="ctl">E-mail
+      <input type="email" id="lg-email" autocomplete="email" placeholder="voce@exemplo.com" required autofocus>
+    </label>
+    <label class="ctl">Senha
+      <input type="password" id="lg-pass" autocomplete="current-password" required>
     </label>
     <button class="btn primary" id="lg-btn" type="submit">Entrar</button>
     <p class="fb no" id="lg-msg" role="alert"></p>
   </form>
 </div>
-<div class="wrap">
-<p class="fb no" id="boot-err" hidden></p>
-<header class="top">
-  <div class="brand">
-    <svg viewBox="0 0 44 18" aria-hidden="true"><path d="M5 14 Q22 -6 39 14" fill="none" stroke="var(--accent)" stroke-width="1.6"/><circle cx="5" cy="14" r="3" fill="var(--ink)"/><circle cx="39" cy="14" r="3" fill="var(--ink)"/></svg>
-    <b>Sacada</b><span>treino de leitura rápida, medido em palavras por minuto</span>
-    <div class="top-acts">
-      <button class="btn" id="logout" type="button" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
-      <button class="btn" id="theme" type="button"></button>
+
+<!-- SHELL PRINCIPAL -->
+<div class="app-shell">
+  <div class="sb-backdrop" id="sb-backdrop" hidden></div>
+
+  <aside class="sidebar" id="sidebar" aria-label="Menu lateral">
+    <div class="sb-head">
+      <a class="sb-brand" href="#inicio" title="Sacada — Ir para o Dashboard">
+        <svg viewBox="0 0 44 18" aria-hidden="true"><path d="M5 14 Q22 -6 39 14" fill="none" stroke="var(--accent)" stroke-width="1.8"/><circle cx="5" cy="14" r="3" fill="var(--ink)"/><circle cx="39" cy="14" r="3" fill="var(--ink)"/></svg>
+        <span class="sb-brand-txt"><b>Sacada</b><small>leitura rápida</small></span>
+      </a>
+      <button class="sb-icon-btn" id="sb-toggle" type="button" aria-label="Recolher barra lateral" title="Recolher barra lateral">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <button class="sb-icon-btn" id="sb-close" type="button" aria-label="Fechar menu">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
     </div>
-  </div>
-  <div class="navscroll"><nav id="nav">
-    <a id="home" href="#inicio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>Dashboard</a><i></i>
-    <a href="#teste">Teste</a><a href="#guia">Guia visual</a><a href="#rsvp">RSVP</a><a href="#schulte">Schulte</a><a href="#flash">Flash</a><a href="#periferia">Periferia</a><a href="#busca">Busca</a><a href="#treino">Treinos</a><i></i>
-    <a href="#biblioteca">Biblioteca</a><a href="#historico">Histórico</a>
-  </nav></div>
-</header>
 
-<!-- PAINEL -->
-<section class="view" id="v-inicio">
-  <h1>Dashboard</h1>
-  <div class="stats">
-    <div class="stat"><span class="label">Velocidade base</span><b id="st-ppm">–</b><small>ppm no último teste</small></div>
-    <div class="stat"><span class="label">Compreensão</span><b id="st-comp">–</b><small>acertos no último teste</small></div>
-    <div class="stat"><span class="label">Velocidade efetiva</span><b id="st-ef">–</b><small>ppm × compreensão</small></div>
-    <div class="stat"><span class="label">Sequência</span><b id="st-streak">0</b><small>dias seguidos de treino</small></div>
-  </div>
-  <div class="two">
-    <div>
-      <h2>Sessão de hoje</h2>
-      <p class="note" id="plan-note">Faça o teste primeiro. Ele define sua linha de base e as velocidades-alvo dos exercícios.</p>
-      <p class="note row" id="plan-start" hidden><span id="plan-start-txt"></span><button class="btn sm" id="plan-reset" type="button">Reiniciar plano</button><span id="plan-confirm" class="row" hidden>Apaga todos os resultados e recomeça na semana 1. <button class="btn danger sm" id="plan-yes" type="button">Sim, apagar</button><button class="btn sm" id="plan-no" type="button">Cancelar</button></span></p>
-      <div class="panel"><ol class="steps" id="steps"></ol></div>
-    </div>
-    <div>
-      <h2>Evolução nos testes</h2>
-      <div class="panel"><div id="chart"></div></div>
-      <div class="legend"><span><i></i>velocidade (ppm)</span><span><i class="e"></i>velocidade efetiva</span><span><i class="m"></i>tendência (média dos últimos 3)</span></div>
-      <p class="note">O número que importa é a velocidade efetiva. Ler a 500 ppm entendendo 40% equivale a 200 ppm.</p>
-    </div>
-  </div>
-
-  <a class="fund-link" href="#fundamentos">
-    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>
-    <span><b>Fundamentos</b><small>Como os olhos leem, o que esperar do treino, as três marchas de leitura e o plano de quatro semanas.</small></span>
-    <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
-  </a>
-</section>
-
-<!-- FUNDAMENTOS -->
-<section class="view" id="v-fundamentos" hidden>
-  <div><a class="btn sm" href="#inicio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Dashboard</a></div>
-  <h1>Fundamentos</h1>
-  <div class="prose">
-    <p>Ler mais rápido é possível, dentro de limites. Esta página resume o que a pesquisa sobre leitura mostra, separa o que funciona do que é promessa de curso, e explica o papel de cada exercício.</p>
-
-    <h2>Como os olhos leem</h2>
-    <div class="fig">
-      <svg viewBox="0 0 464 112" role="img" aria-label="Fixações e sacadas sobre uma linha de texto, com uma regressão">
-        <g fill="none" stroke="var(--accent)" stroke-width="1.5">
-          <path d="M60.5 46 Q90 22 119 46"/><path d="M119 46 Q164 18 209 46"/><path d="M209 46 Q245 22 281 46"/><path d="M281 46 Q317 22 353 46"/><path d="M281 46 Q346 6 411.5 46"/>
-        </g>
-        <path d="M353 82 Q317 108 281 82" fill="none" stroke="var(--bad)" stroke-width="1.5"/>
-        <g fill="var(--ink)"><circle cx="60.5" cy="48" r="3.5"/><circle cx="119" cy="48" r="3.5"/><circle cx="209" cy="48" r="3.5"/><circle cx="281" cy="48" r="4.5"/><circle cx="353" cy="48" r="3.5"/><circle cx="411.5" cy="48" r="3.5"/></g>
-        <text x="20" y="72" textLength="423" lengthAdjust="spacingAndGlyphs" fill="var(--ink)" style="font-family:var(--mono);font-size:15px">O olhar avança em saltos e para em cada fixação</text>
-      </svg>
-      <p class="note">Pontos: fixações (200 a 250 ms cada). Arcos azuis: sacadas para a frente (7 a 9 letras). Arco vermelho: uma regressão.</p>
-    </div>
-    <ul>
-      <li><b>Fixações e sacadas.</b> O olho avança em saltos e só capta texto quando está parado. Um adulto faz de 3 a 4 fixações por segundo.</li>
-      <li><b>Campo útil pequeno.</b> A visão nítida cobre cerca de 2 graus. Você aproveita 3 a 4 letras à esquerda da fixação e até 14 ou 15 à direita, mas identifica palavras inteiras em um trecho bem menor. Não dá para "fotografar" uma linha ou uma página.</li>
-      <li><b>Regressões.</b> De 10% a 15% dos saltos voltam atrás. Parte é hábito ou distração, parte é necessária para entender. Bloquear todas derruba a compreensão.</li>
-      <li><b>Subvocalização.</b> A "voz interna" participa da compreensão. Não se elimina; o que se reduz é o hábito de articular cada palavra devagar.</li>
-    </ul>
-
-    <h2>O que esperar de verdade</h2>
-    <ul>
-      <li>Adultos leem em silêncio, com boa compreensão, entre 200 e 300 ppm. Leitores muito treinados chegam a 350 ou 400 em textos familiares.</li>
-      <li>Acima de 400 a 500 ppm a compreensão cai de forma consistente. Isso é leitura dinâmica no sentido de varredura (skimming), útil para triagem, e não leitura completa.</li>
-      <li>Promessas de 1.000 ppm ou mais com compreensão total não se sustentam em testes controlados (revisão de Rayner e colegas, 2016).</li>
-      <li>O ganho realista com treino é de 20% a 50% sobre a sua base em textos do seu dia a dia, mais a habilidade de mudar de marcha conforme o material.</li>
-    </ul>
-
-    <h2>O que aumenta a velocidade</h2>
-    <ol>
-      <li><b>Reconhecer palavras mais depressa.</b> É o fator principal. Vem de volume de leitura e de vocabulário. Quem lê muito sobre um tema lê esse tema mais rápido.</li>
-      <li><b>Conhecer o assunto.</b> Conhecimento prévio encurta fixações e reduz releituras.</li>
-      <li><b>Pré-leitura.</b> Antes de ler, gaste 1 a 2 minutos em título, subtítulos, primeiro e último parágrafos, negritos e figuras. Com o mapa na cabeça, a leitura flui.</li>
-      <li><b>Definir o propósito.</b> Decida se vai varrer, ler normalmente ou estudar. Boa parte do "ler devagar" é ler tudo no modo estudo.</li>
-      <li><b>Ritmo guiado.</b> Um marcador (dedo, caneta, o Guia visual daqui) mantém o olhar avançando, corta regressões por hábito e segura a atenção.</li>
-      <li><b>Grupos de palavras.</b> Fixar por blocos de sentido ("no início do ano", "a maior parte") em vez de palavra por palavra. Comece e termine cada linha uma ou duas palavras para dentro da margem.</li>
-      <li><b>Atenção.</b> Blocos de 20 a 25 minutos, celular longe. Divagação é a principal causa de releitura.</li>
-      <li><b>Recapitular.</b> Ao fim de cada seção, feche os olhos e diga os pontos principais. Fixa a memória e mostra se o ritmo estava alto demais.</li>
-    </ol>
-
-    <h2>As três marchas</h2>
-    <div class="tablewrap"><table>
-      <tr><th>Modo</th><th>Ritmo</th><th>Quando usar</th></tr>
-      <tr><td>Busca (scanning)</td><td class="mono">600+ ppm</td><td>Localizar um dado, um nome, um artigo de lei. Você não lê, procura.</td></tr>
-      <tr><td>Varredura (skimming)</td><td class="mono">400–700 ppm</td><td>Triagem, revisão de algo já lido, decidir se vale ler inteiro.</td></tr>
-      <tr><td>Leitura normal</td><td class="mono">200–400 ppm</td><td>Entender o texto. É a marcha que o treino acelera.</td></tr>
-      <tr><td>Estudo</td><td class="mono">100–200 ppm</td><td>Material denso, memorização, textos técnicos novos.</td></tr>
-    </table></div>
-
-    <h2>O que cada exercício treina</h2>
-    <div class="tablewrap"><table>
-      <tr><th>Exercício</th><th>Treina</th><th>Observação</th></tr>
-      <tr><td><a href="#teste">Teste</a></td><td>Mede ppm e compreensão</td><td>É a régua. Repita 1 vez por semana, sempre com texto novo.</td></tr>
-      <tr><td><a href="#guia">Guia visual</a></td><td>Ritmo, menos regressões, grupos de palavras</td><td>O exercício central. É o que mais se transfere para a leitura real.</td></tr>
-      <tr><td><a href="#rsvp">RSVP</a></td><td>Tolerância a ritmo alto, menos subvocalização lenta</td><td>Treino de sobrecarga. Para leitura normal é pior que texto corrido, porque impede voltar.</td></tr>
-      <tr><td><a href="#flash">Flash</a></td><td>Reconhecimento rápido de palavras e blocos</td><td>Use palavras e frases; dígitos servem de aquecimento.</td></tr>
-      <tr><td><a href="#schulte">Schulte</a></td><td>Atenção visual e foco</td><td>Bom aquecimento. A evidência de ganho direto em leitura é fraca.</td></tr>
-      <tr><td><a href="#periferia">Periferia</a></td><td>Atenção ao que está fora do ponto fixado</td><td>Não amplia a retina. Treina usar melhor o que já se vê.</td></tr>
-      <tr><td><a href="#busca">Busca</a></td><td>Varredura por palavra-alvo</td><td>Habilidade própria, útil para consultar textos longos.</td></tr>
-    </table></div>
-
-    <h2>Plano de quatro semanas</h2>
-    <p>Cerca de 15 minutos por dia, cinco ou seis dias por semana. As velocidades são relativas à sua base (o ppm do seu último teste) e o Dashboard calcula os valores para você. Depois do primeiro teste, a tabela mostra seus alvos em ppm e destaca a semana atual.</p>
-    <div class="tablewrap"><table id="plan-table">
-      <tr><th>Semana</th><th>Guia visual</th><th>RSVP</th><th>Foco</th></tr>
-      <tr><td>1</td><td class="mono">base +15%</td><td class="mono">base +30%</td><td>Medir a base. Acostumar a seguir o marcador sem voltar. Grupos de 2 palavras.</td></tr>
-      <tr><td>2</td><td class="mono">base +25%</td><td class="mono">base +45%</td><td>Grupos de 3 palavras. Flash com palavras. Pré-leitura em tudo o que ler fora daqui.</td></tr>
-      <tr><td>3</td><td class="mono">base +35%</td><td class="mono">base +60%</td><td>Ligar "apagar o que já li". RSVP em modo progressivo. Flash com frases.</td></tr>
-      <tr><td>4</td><td class="mono">base +45%</td><td class="mono">base +75%</td><td>Alternar: um texto no ritmo alto, outro em +25% com compreensão total. Teste final.</td></tr>
-    </table></div>
-    <p>Regra de ajuste: compreensão abaixo de 70% no teste significa ritmo alto demais; mantenha a velocidade da semana anterior. Acima de 85%, pode subir. Fora do aplicativo, leia 20 minutos por dia com um guia físico (dedo ou caneta) no ritmo treinado. É ali que o ganho se fixa.</p>
-  </div>
-</section>
-
-<!-- TESTE -->
-<section class="view" id="v-teste" hidden>
-  <h1>Teste de velocidade e compreensão</h1>
-  <p class="lead">Leia no seu ritmo normal, para entender. Ao terminar, responda às perguntas sem voltar ao texto. São cinco perguntas sorteadas do banco do texto, com as alternativas embaralhadas. Prefira sempre um texto inédito.</p>
-  <div class="controls" id="ts-controls">
-    <label class="ctl">Texto<select id="ts-text" class="textsel"></select></label>
-    <button class="btn primary" id="ts-start">Começar a leitura</button>
-    <a class="btn" href="#biblioteca" style="text-decoration:none">Gerar texto novo</a>
-  </div>
-  <div class="paper" id="ts-paper" hidden><div class="reading" id="ts-body"></div></div>
-  <div class="row" id="ts-doneRow" hidden><button class="btn primary" id="ts-done">Terminei de ler</button><span class="note">O cronômetro está correndo.</span></div>
-  <form class="panel" id="ts-quiz" hidden></form>
-  <div class="result" id="ts-result" hidden></div>
-</section>
-
-<!-- GUIA -->
-<section class="view" id="v-guia" hidden>
-  <h1>Guia visual</h1>
-  <p class="lead">Um marca-texto percorre o texto no ritmo escolhido. Acompanhe-o com os olhos e não volte atrás. É a versão digital de passar o dedo sob a linha. Barra de espaço inicia e pausa.</p>
-  <div class="controls">
-    <label class="ctl">Texto<select id="gd-text" class="textsel"></select></label>
-    <label class="ctl">Velocidade <output id="gd-ppm-o"></output><input type="range" id="gd-ppm" min="120" max="900" step="10" value="280"></label>
-    <label class="ctl">Palavras por grupo<select id="gd-n"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
-    <label class="ctl chk"><input type="checkbox" id="gd-erase">Apagar o que já li</label>
-    <div class="row"><button class="btn primary" id="gd-play">Iniciar</button><button class="btn" id="gd-reset">Reiniciar</button></div>
-  </div>
-  <div class="bar"><div id="gd-bar"></div></div>
-  <div class="paper" id="guia-box"><div class="reading" id="gd-body"></div></div>
-  <div class="result" id="gd-result" hidden></div>
-</section>
-
-<!-- RSVP -->
-<section class="view" id="v-rsvp" hidden>
-  <h1>RSVP</h1>
-  <p class="lead">As palavras aparecem em sequência no mesmo ponto, sem movimento dos olhos. Fixe a letra vermelha e deixe o sentido chegar sem repetir cada palavra mentalmente. Use acima do seu ritmo confortável, por poucos minutos. Espaço inicia e pausa; setas para cima e para baixo ajustam a velocidade.</p>
-  <div class="controls">
-    <label class="ctl">Texto<select id="rs-text" class="textsel"></select></label>
-    <label class="ctl">Velocidade <output id="rs-ppm-o"></output><input type="range" id="rs-ppm" min="100" max="1000" step="10" value="320"></label>
-    <label class="ctl">Palavras por vez<select id="rs-n"><option>1</option><option>2</option><option>3</option></select></label>
-    <label class="ctl chk"><input type="checkbox" id="rs-ramp">Progressivo (termina 50% mais rápido)</label>
-    <div class="row"><button class="btn primary" id="rs-play">Iniciar</button><button class="btn" id="rs-reset">Reiniciar</button></div>
-  </div>
-  <div class="rsvp" id="rs-stage" aria-live="off"><span class="pre"></span><span class="piv"></span><span class="post"></span></div>
-  <div class="bar"><div id="rs-bar"></div></div>
-  <div class="result" id="rs-result" hidden></div>
-</section>
-
-<!-- SCHULTE -->
-<section class="view" id="v-schulte" hidden>
-  <h1>Tabela de Schulte</h1>
-  <p class="lead">Fixe o olhar no centro da tabela e clique os números em ordem crescente, localizando-os com a visão periférica, sem passear os olhos. Use como aquecimento de 2 minutos.</p>
-  <div class="controls">
-    <label class="ctl">Tamanho<select id="sc-n"><option value="3">3 × 3</option><option value="4">4 × 4</option><option value="5" selected>5 × 5</option><option value="6">6 × 6</option><option value="7">7 × 7</option></select></label>
-    <button class="btn primary" id="sc-start">Iniciar</button>
-    <span class="timer" id="sc-timer">0,0 s</span>
-    <span class="note" id="sc-best"></span>
-  </div>
-  <div id="sch-grid"></div>
-  <div class="result" id="sc-result" hidden></div>
-</section>
-
-<!-- FLASH -->
-<section class="view" id="v-flash" hidden>
-  <h1>Flash</h1>
-  <p class="lead">Um número, uma palavra ou uma frase aparece por uma fração de segundo. Digite o que viu e confirme com Enter. A cada acerto o item cresce; a cada erro, encolhe. São 10 rodadas.</p>
-  <div class="controls">
-    <label class="ctl">Conteúdo<select id="fl-mode"><option value="digitos">Dígitos</option><option value="palavras" selected>Palavras</option><option value="frases">Frases</option></select></label>
-    <label class="ctl">Exposição<select id="fl-dur"><option value="1000">1000 ms</option><option value="750">750 ms</option><option value="500">500 ms</option><option value="400">400 ms</option><option value="350">350 ms</option><option value="300" selected>300 ms</option><option value="250">250 ms</option><option value="200">200 ms</option><option value="150">150 ms</option><option value="120">120 ms</option><option value="100">100 ms</option><option value="80">80 ms</option><option value="50">50 ms</option></select></label>
-    <button class="btn primary" id="fl-start">Iniciar</button>
-    <span class="note mono" id="fl-count"></span>
-  </div>
-  <div class="stage"><div id="fl-disp">+</div></div>
-  <form class="row" id="fl-form"><label class="ctl">O que você viu?<input type="text" id="fl-in" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></label><button class="btn" id="fl-ok" disabled>Confirmar</button></form>
-  <div class="fb" id="fl-fb"></div>
-  <div class="result" id="fl-result" hidden></div>
-</section>
-
-<!-- PERIFERIA -->
-<section class="view" id="v-periferia" hidden>
-  <h1>Periferia</h1>
-  <p class="lead">Mantenha o olhar no ponto central. Dois grupos de letras piscam nas laterais por 180 ms, tempo curto demais para mover os olhos. Responda se eram iguais. A cada acerto eles se afastam do centro. São 12 rodadas.</p>
-  <div class="controls">
-    <label class="ctl" id="pf-wctl">Largura<select id="pf-w"><option value="100">100%</option><option value="75">75%</option><option value="50">50%</option></select></label>
-    <button class="btn primary" id="pf-start">Iniciar</button>
-    <span class="note mono" id="pf-count"></span>
-  </div>
-  <div class="stage" id="pf-stage"><div id="pf-dot"></div><div class="pf-item" id="pf-l"></div><div class="pf-item" id="pf-r"></div></div>
-  <div class="row"><button class="btn" id="pf-same" disabled>← Iguais</button><button class="btn" id="pf-diff" disabled>Diferentes →</button><span class="fb" id="pf-fb"></span></div>
-  <div class="result" id="pf-result" hidden></div>
-</section>
-
-<!-- BUSCA -->
-<section class="view" id="v-busca" hidden>
-  <h1>Busca visual</h1>
-  <p class="lead">Encontre todas as ocorrências da palavra-alvo entre palavras parecidas. Varra em linhas, sem ler cada item. É a marcha de busca: localizar sem ler tudo.</p>
-  <div class="controls">
-    <button class="btn primary" id="bs-start">Iniciar</button>
-    <span id="bs-info" class="row"></span>
-    <span class="timer" id="bs-timer"></span>
-  </div>
-  <div id="bs-grid"></div>
-  <div class="result" id="bs-result" hidden></div>
-</section>
-
-<!-- TREINOS -->
-<section class="view" id="v-treino" hidden>
-  <div id="tr-pick" class="tr-pick">
-    <h1>Treinos</h1>
-    <p class="lead">Escolha um módulo. Cada um abre uma tabela de 20 linhas para varrer no ritmo do metrônomo, com níveis que aumentam o tamanho dos itens. Ao encerrar, o tempo, o bpm, o módulo e o nível vão para o histórico.</p>
-    <div><button class="btn" type="button" data-tr-help><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Como treinar</button></div>
-    <div class="tr-mods" id="tr-mods"></div>
-  </div>
-  <div id="tr-run" hidden>
-    <div class="tr-bar">
-      <div class="tr-head">
-        <button class="btn sm" id="tr-back" type="button">← Módulos</button>
-        <h2 id="tr-title"></h2>
-        <div class="tr-levels" id="tr-levels" role="group" aria-label="Nível"></div>
-        <button class="btn sm" id="tr-new" type="button">Nova tabela</button>
-        <button class="btn sm" type="button" data-tr-help aria-label="Como treinar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Como treinar</button>
+    <nav class="sb-nav" id="nav" aria-label="Navegação principal">
+      <div class="nav-group">
+        <span class="nav-group-label">Visão geral</span>
+        <a class="nav-link" href="#inicio" title="Dashboard"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span class="sb-txt">Dashboard</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#biblioteca" title="Biblioteca de textos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="sb-txt">Biblioteca</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#historico" title="Histórico de resultados"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sb-txt">Histórico</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#fundamentos" title="Fundamentos da leitura"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg><span class="sb-txt">Fundamentos</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" id="nav-users" href="#usuarios" title="Gerenciar usuários" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="sb-txt">Usuários</span><span class="nav-done" aria-hidden="true"></span></a>
       </div>
-      <div class="tr-ctl">
-        <div class="tr-metro">
-          <span class="tr-beat" id="tr-beat" aria-hidden="true"></span>
-          <button class="btn sm" id="tr-minus" type="button" aria-label="Diminuir 10 bpm">−</button>
-          <input type="range" id="tr-bpm-r" min="20" max="1000" step="5" aria-label="Velocidade do metrônomo">
-          <button class="btn sm" id="tr-plus" type="button" aria-label="Aumentar 10 bpm">+</button>
-          <label class="tr-bpm"><input type="number" id="tr-bpm" min="20" max="1000" step="1" inputmode="numeric" aria-label="Batidas por minuto"> bpm</label>
-          <button class="btn" id="tr-metro" type="button">▶ Metrônomo</button>
-        </div>
-        <div class="tr-clock">
-          <span class="tr-time mono" id="tr-time" aria-live="off">0:00.0</span>
-          <button class="btn primary" id="tr-timer" type="button">▶ Iniciar</button>
-          <button class="btn danger" id="tr-end" type="button" disabled>■ Encerrar</button>
-        </div>
-      </div>
-      <p class="note" id="tr-msg"></p>
-    </div>
-    <div class="tr-grid" id="tr-grid"></div>
-  </div>
-</section>
 
+      <div class="nav-group">
+        <span class="nav-group-label">Leitura</span>
+        <a class="nav-link" href="#teste" title="Teste de velocidade e compreensão"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2"/><path d="M9 2h6"/></svg><span class="sb-txt">Teste</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#guia" title="Guia visual"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg><span class="sb-txt">Guia visual</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#rsvp" title="RSVP"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg><span class="sb-txt">RSVP</span><span class="nav-done" aria-hidden="true"></span></a>
+      </div>
+
+      <div class="nav-group">
+        <span class="nav-group-label">Percepção &amp; Ritmo</span>
+        <a class="nav-link" href="#schulte" title="Tabela de Schulte"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg><span class="sb-txt">Schulte</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#flash" title="Flash"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg><span class="sb-txt">Flash</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#periferia" title="Visão periférica"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 17-5-5 5-5"/><path d="m17 7 5 5-5 5"/><circle cx="12" cy="12" r="2"/></svg><span class="sb-txt">Periferia</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#busca" title="Busca visual"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="sb-txt">Busca</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#treino" title="Treinos com metrônomo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 20h12l-4-16h-4z"/><path d="M12 16 17 7"/></svg><span class="sb-txt">Treinos</span><span class="nav-done" aria-hidden="true"></span></a>
+      </div>
+    </nav>
+
+    <div class="sb-foot">
+      <div class="theme-seg" role="group" aria-label="Tema visual">
+        <button type="button" data-theme-opt="light" aria-pressed="true" title="Tema Papel"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>Papel</button>
+        <button type="button" data-theme-opt="sepia" aria-pressed="false" title="Tema Sépia"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>Sépia</button>
+        <button type="button" data-theme-opt="dark" aria-pressed="false" title="Tema Noite"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>Noite</button>
+      </div>
+      <button class="btn" id="theme-cycle" type="button" aria-label="Alternar tema" title="Alternar tema (Papel / Sépia / Noite)"></button>
+      <div class="sb-user" id="sb-user" hidden>
+        <span class="sb-avatar" id="sb-avatar" aria-hidden="true">U</span>
+        <div class="sb-uinfo">
+          <b id="sb-uname"></b>
+          <small id="sb-uemail"></small>
+        </div>
+        <button class="sb-icon-btn sb-pw-btn" id="open-pw" type="button" title="Alterar senha" aria-label="Alterar senha">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+      </div>
+      <button class="btn sb-logout" id="logout" type="button" title="Sair da sessão">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
+        <span class="sb-txt">Sair</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main">
+    <!-- BARRA MOBILE -->
+    <header class="mob-top">
+      <button class="sb-icon-btn" id="nav-open" type="button" aria-label="Abrir navegação" aria-expanded="false">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
+      <span class="mob-title" id="mob-title">Dashboard</span>
+      <button class="btn sm ghost" id="mob-prefs" type="button" data-read-prefs hidden title="Aparência da leitura">Aa</button>
+      <button class="btn sm ghost" id="mob-focus" type="button" data-focus-btn hidden aria-pressed="false" title="Modo foco">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+      </button>
+    </header>
+
+    <!-- BARRA DO MODO FOCO -->
+    <div class="focus-bar" id="focus-bar" hidden>
+      <div class="fb-left">
+        <b id="fb-title">Modo foco</b>
+        <span class="fb-stat" id="fb-stat"></span>
+      </div>
+      <div class="fb-right">
+        <div class="row" id="fb-acts"></div>
+        <button class="btn sm" id="fb-prefs" type="button" data-read-prefs hidden>Aa Aparência</button>
+        <button class="btn sm" id="fb-exit" type="button">Sair do foco <kbd class="kbd">Esc</kbd></button>
+      </div>
+    </div>
+
+    <main class="content">
+      <p class="fb no" id="boot-err" hidden></p>
+
+      <!-- DASHBOARD -->
+      <section class="view" id="v-inicio">
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Dashboard</h1>
+            <p class="lead" id="dash-sub">Medição e treino progressivo de leitura com compreensão.</p>
+          </div>
+          <div class="view-acts">
+            <a class="btn accent" id="dash-cta" href="#teste">Começar teste</a>
+          </div>
+        </div>
+
+        <div class="banner-start" id="dash-empty" hidden>
+          <div>
+            <h2>Descubra sua linha de base em 4 minutos</h2>
+            <p>Leia um texto inédito no seu ritmo natural e responda a cinco perguntas de compreensão. O plano ajusta automaticamente suas metas de Guia visual e RSVP.</p>
+          </div>
+          <a class="btn primary" href="#teste">Fazer primeiro teste</a>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-top"><span class="label">Velocidade base</span><span class="stat-delta" id="st-ppm-d" hidden></span></div>
+            <b id="st-ppm">–</b>
+            <small>ppm no último teste</small>
+          </div>
+          <div class="stat">
+            <div class="stat-top"><span class="label">Compreensão</span></div>
+            <b id="st-comp">–</b>
+            <small>acertos no último teste</small>
+          </div>
+          <div class="stat">
+            <div class="stat-top"><span class="label">Velocidade efetiva</span><span class="stat-delta" id="st-ef-d" hidden></span></div>
+            <b id="st-ef">–</b>
+            <small>ppm × compreensão</small>
+          </div>
+          <div class="stat">
+            <div class="stat-top"><span class="label">Sequência</span></div>
+            <b id="st-streak">0</b>
+            <small>dias seguidos de treino</small>
+          </div>
+        </div>
+
+        <div class="two">
+          <div>
+            <div class="sec-head">
+              <h2>Sessão de hoje</h2>
+              <span class="prog-pill" id="steps-prog">0 de 6</span>
+            </div>
+            <div class="bar"><div id="steps-bar"></div></div>
+            <p class="note" id="plan-note">Faça o teste primeiro. Ele define sua linha de base e as velocidades-alvo dos exercícios.</p>
+            <div class="panel"><ol class="steps" id="steps"></ol></div>
+            <p class="note row" id="plan-start" hidden>
+              <span id="plan-start-txt"></span>
+              <button class="btn sm" id="plan-reset" type="button">Reiniciar plano</button>
+              <span id="plan-confirm" class="row" hidden>Apaga todos os resultados e recomeça na semana 1. <button class="btn danger sm" id="plan-yes" type="button">Sim, apagar</button><button class="btn sm" id="plan-no" type="button">Cancelar</button></span>
+            </p>
+          </div>
+          <div>
+            <h2>Evolução nos testes</h2>
+            <div class="panel">
+              <div class="chart-wrap">
+                <div id="chart"></div>
+                <div class="chart-tip" id="chart-tip" hidden></div>
+              </div>
+            </div>
+            <div class="legend"><span><i></i>velocidade (ppm)</span><span><i class="e"></i>velocidade efetiva</span><span><i class="m"></i>tendência (média dos últimos 3)</span></div>
+            <p class="note">O número que importa é a velocidade efetiva. Ler a 500 ppm entendendo 40% equivale a 200 ppm.</p>
+          </div>
+        </div>
+
+        <a class="fund-link" href="#fundamentos">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg>
+          <span><b>Fundamentos</b><small>Como os olhos leem, o que esperar do treino, as três marchas de leitura e o plano de quatro semanas.</small></span>
+          <svg class="ic chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </a>
+      </section>
+
+      <!-- FUNDAMENTOS -->
+      <section class="view" id="v-fundamentos" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <div><a class="btn sm" href="#inicio"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Dashboard</a></div>
+            <h1>Fundamentos</h1>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-read-prefs>Aa Aparência</button>
+          </div>
+        </div>
+        <div class="prose">
+          <p>Ler mais rápido é possível, dentro de limites. Esta página resume o que a pesquisa sobre leitura mostra, separa o que funciona do que é promessa de curso, e explica o papel de cada exercício.</p>
+
+          <h2>Como os olhos leem</h2>
+          <div class="fig">
+            <svg viewBox="0 0 464 112" role="img" aria-label="Fixações e sacadas sobre uma linha de texto, com uma regressão">
+              <g fill="none" stroke="var(--accent)" stroke-width="1.5">
+                <path d="M60.5 46 Q90 22 119 46"/><path d="M119 46 Q164 18 209 46"/><path d="M209 46 Q245 22 281 46"/><path d="M281 46 Q317 22 353 46"/><path d="M281 46 Q346 6 411.5 46"/>
+              </g>
+              <path d="M353 82 Q317 108 281 82" fill="none" stroke="var(--bad)" stroke-width="1.5"/>
+              <g fill="var(--ink)"><circle cx="60.5" cy="48" r="3.5"/><circle cx="119" cy="48" r="3.5"/><circle cx="209" cy="48" r="3.5"/><circle cx="281" cy="48" r="4.5"/><circle cx="353" cy="48" r="3.5"/><circle cx="411.5" cy="48" r="3.5"/></g>
+              <text x="20" y="72" textLength="423" lengthAdjust="spacingAndGlyphs" fill="var(--ink)" style="font-family:var(--mono);font-size:15px">O olhar avança em saltos e para em cada fixação</text>
+            </svg>
+            <p class="note">Pontos: fixações (200 a 250 ms cada). Arcos em terracota: sacadas para a frente (7 a 9 letras). Arco vermelho: uma regressão.</p>
+          </div>
+          <ul>
+            <li><b>Fixações e sacadas.</b> O olho avança em saltos e só capta texto quando está parado. Um adulto faz de 3 a 4 fixações por segundo.</li>
+            <li><b>Campo útil pequeno.</b> A visão nítida cobre cerca de 2 graus. Você aproveita 3 a 4 letras à esquerda da fixação e até 14 ou 15 à direita, mas identifica palavras inteiras em um trecho bem menor. Não dá para "fotografar" uma linha ou uma página.</li>
+            <li><b>Regressões.</b> De 10% a 15% dos saltos voltam atrás. Parte é hábito ou distração, parte é necessária para entender. Bloquear todas derruba a compreensão.</li>
+            <li><b>Subvocalização.</b> A "voz interna" participa da compreensão. Não se elimina; o que se reduz é o hábito de articular cada palavra devagar.</li>
+          </ul>
+
+          <h2>O que esperar de verdade</h2>
+          <ul>
+            <li>Adultos leem em silêncio, com boa compreensão, entre 200 e 300 ppm. Leitores muito treinados chegam a 350 ou 400 em textos familiares.</li>
+            <li>Acima de 400 a 500 ppm a compreensão cai de forma consistente. Isso é leitura dinâmica no sentido de varredura (skimming), útil para triagem, e não leitura completa.</li>
+            <li>Promessas de 1.000 ppm ou mais com compreensão total não se sustentam em testes controlados (revisão de Rayner e colegas, 2016).</li>
+            <li>O ganho realista com treino é de 20% a 50% sobre a sua base em textos do seu dia a dia, mais a habilidade de mudar de marcha conforme o material.</li>
+          </ul>
+
+          <h2>O que aumenta a velocidade</h2>
+          <ol>
+            <li><b>Reconhecer palavras mais depressa.</b> É o fator principal. Vem de volume de leitura e de vocabulário. Quem lê muito sobre um tema lê esse tema mais rápido.</li>
+            <li><b>Conhecer o assunto.</b> Conhecimento prévio encurta fixações e reduz releituras.</li>
+            <li><b>Pré-leitura.</b> Antes de ler, gaste 1 a 2 minutos em título, subtítulos, primeiro e último parágrafos, negritos e figuras. Com o mapa na cabeça, a leitura flui.</li>
+            <li><b>Definir o propósito.</b> Decida se vai varrer, ler normalmente ou estudar. Boa parte do "ler devagar" é ler tudo no modo estudo.</li>
+            <li><b>Ritmo guiado.</b> Um marcador (dedo, caneta, o Guia visual daqui) mantém o olhar avançando, corta regressões por hábito e segura a atenção.</li>
+            <li><b>Grupos de palavras.</b> Fixar por blocos de sentido ("no início do ano", "a maior parte") em vez de palavra por palavra. Comece e termine cada linha uma ou duas palavras para dentro da margem.</li>
+            <li><b>Atenção.</b> Blocos de 20 a 25 minutos, celular longe. Divagação é a principal causa de releitura.</li>
+            <li><b>Recapitular.</b> Ao fim de cada seção, feche os olhos e diga os pontos principais. Fixa a memória e mostra se o ritmo estava alto demais.</li>
+          </ol>
+
+          <h2>As três marchas</h2>
+          <div class="tablewrap"><table>
+            <tr><th>Modo</th><th>Ritmo</th><th>Quando usar</th></tr>
+            <tr><td>Busca (scanning)</td><td class="mono">600+ ppm</td><td>Localizar um dado, um nome, um artigo de lei. Você não lê, procura.</td></tr>
+            <tr><td>Varredura (skimming)</td><td class="mono">400–700 ppm</td><td>Triagem, revisão de algo já lido, decidir se vale ler inteiro.</td></tr>
+            <tr><td>Leitura normal</td><td class="mono">200–400 ppm</td><td>Entender o texto. É a marcha que o treino acelera.</td></tr>
+            <tr><td>Estudo</td><td class="mono">100–200 ppm</td><td>Material denso, memorização, textos técnicos novos.</td></tr>
+          </table></div>
+
+          <h2>O que cada exercício treina</h2>
+          <div class="tablewrap"><table>
+            <tr><th>Exercício</th><th>Treina</th><th>Observação</th></tr>
+            <tr><td><a href="#teste">Teste</a></td><td>Mede ppm e compreensão</td><td>É a régua. Repita 1 vez por semana, sempre com texto novo.</td></tr>
+            <tr><td><a href="#guia">Guia visual</a></td><td>Ritmo, menos regressões, grupos de palavras</td><td>O exercício central. É o que mais se transfere para a leitura real.</td></tr>
+            <tr><td><a href="#rsvp">RSVP</a></td><td>Tolerância a ritmo alto, menos subvocalização lenta</td><td>Treino de sobrecarga. Para leitura normal é pior que texto corrido, porque impede voltar.</td></tr>
+            <tr><td><a href="#flash">Flash</a></td><td>Reconhecimento rápido de palavras e blocos</td><td>Use palavras e frases; dígitos servem de aquecimento.</td></tr>
+            <tr><td><a href="#schulte">Schulte</a></td><td>Atenção visual e foco</td><td>Bom aquecimento. A evidência de ganho direto em leitura é fraca.</td></tr>
+            <tr><td><a href="#periferia">Periferia</a></td><td>Atenção ao que está fora do ponto fixado</td><td>Não amplia a retina. Treina usar melhor o que já se vê.</td></tr>
+            <tr><td><a href="#busca">Busca</a></td><td>Varredura por palavra-alvo</td><td>Habilidade própria, útil para consultar textos longos.</td></tr>
+          </table></div>
+
+          <h2>Plano de quatro semanas</h2>
+          <p>Cerca de 15 minutos por dia, cinco ou seis dias por semana. As velocidades são relativas à sua base (o ppm do seu último teste) e o Dashboard calcula os valores para você. Depois do primeiro teste, a tabela mostra seus alvos em ppm e destaca a semana atual.</p>
+          <div class="tablewrap"><table id="plan-table">
+            <tr><th>Semana</th><th>Guia visual</th><th>RSVP</th><th>Foco</th></tr>
+            <tr><td>1</td><td class="mono">base +15%</td><td class="mono">base +30%</td><td>Medir a base. Acostumar a seguir o marcador sem voltar. Grupos de 2 palavras.</td></tr>
+            <tr><td>2</td><td class="mono">base +25%</td><td class="mono">base +45%</td><td>Grupos de 3 palavras. Flash com palavras. Pré-leitura em tudo o que ler fora daqui.</td></tr>
+            <tr><td>3</td><td class="mono">base +35%</td><td class="mono">base +60%</td><td>Ligar "apagar o que já li". RSVP em modo progressivo. Flash com frases.</td></tr>
+            <tr><td>4</td><td class="mono">base +45%</td><td class="mono">base +75%</td><td>Alternar: um texto no ritmo alto, outro em +25% com compreensão total. Teste final.</td></tr>
+          </table></div>
+          <p>Regra de ajuste: compreensão abaixo de 70% no teste significa ritmo alto demais; mantenha a velocidade da semana anterior. Acima de 85%, pode subir. Fora do aplicativo, leia 20 minutos por dia com um guia físico (dedo ou caneta) no ritmo treinado. É ali que o ganho se fixa.</p>
+        </div>
+      </section>
+
+      <!-- TESTE -->
+      <section class="view" id="v-teste" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Teste de velocidade e compreensão</h1>
+            <p class="lead">Leia no seu ritmo normal, para entender. Ao terminar, responda a cinco perguntas sorteadas sem consultar o texto. Prefira um texto inédito.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-read-prefs>Aa Aparência</button>
+          </div>
+        </div>
+
+        <div class="controls-card" id="ts-controls">
+          <div class="controls">
+            <label class="ctl" style="flex:1 1 280px">Texto<select id="ts-text" class="textsel"></select></label>
+            <button class="btn primary" id="ts-start" type="button">Começar leitura</button>
+            <button class="btn" id="ts-gen-btn" type="button">Gerar texto novo</button>
+          </div>
+          <p class="note" id="ts-text-meta"></p>
+        </div>
+
+        <div class="result" id="ts-result" hidden></div>
+
+        <div class="paper stage-paper" id="ts-paper" hidden>
+          <div class="stage-meta">
+            <span class="stage-meta-title" id="ts-title"></span>
+            <span class="stage-meta-stat">
+              <span class="live-badge">Lendo</span>
+              <span id="ts-meta"></span>
+              <button class="btn sm ghost" id="ts-cancel" type="button">Cancelar</button>
+            </span>
+          </div>
+          <div class="bar"><div id="ts-scroll-bar"></div></div>
+          <div class="reading-wrap">
+            <div class="reading" id="ts-body"></div>
+          </div>
+        </div>
+
+        <div class="row" id="ts-doneRow" hidden>
+          <button class="btn accent" id="ts-done" type="button">Terminei de ler</button>
+          <span class="note">O cronômetro está correndo. Ao concluir, responda sem voltar ao texto.</span>
+        </div>
+
+        <form class="panel" id="ts-quiz" hidden></form>
+      </section>
+
+      <!-- GUIA VISUAL -->
+      <section class="view" id="v-guia" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Guia visual</h1>
+            <p class="lead">Um marca-texto percorre o texto no ritmo escolhido. Acompanhe-o com os olhos e não volte atrás — a versão digital de passar o dedo sob a linha.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-read-prefs>Aa Aparência</button>
+            <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Modo foco</button>
+          </div>
+        </div>
+
+        <div class="controls-card focus-hide">
+          <div class="controls">
+            <label class="ctl" style="flex:1 1 240px">Texto<select id="gd-text" class="textsel"></select></label>
+            <label class="ctl">
+              <span class="ctl-head">Velocidade <output id="gd-ppm-o"></output><button class="chip-btn" id="gd-target" type="button" hidden></button></span>
+              <input type="range" id="gd-ppm" min="120" max="900" step="10" value="280">
+            </label>
+            <label class="ctl">Palavras por grupo<select id="gd-n"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+            <label class="ctl chk"><input type="checkbox" id="gd-erase">Apagar o que já li</label>
+            <div class="row"><button class="btn primary" id="gd-play" type="button">Iniciar</button><button class="btn" id="gd-reset" type="button">Reiniciar</button></div>
+          </div>
+        </div>
+
+        <div class="paper stage-paper">
+          <div class="stage-meta">
+            <span class="stage-meta-title" id="gd-title"></span>
+            <span class="stage-meta-stat" id="gd-stat"></span>
+          </div>
+          <div class="bar"><div id="gd-bar"></div></div>
+          <div id="guia-box">
+            <div class="reading" id="gd-body"></div>
+          </div>
+          <div class="cd-overlay" id="gd-cd" hidden></div>
+        </div>
+
+        <div class="shortcuts focus-hide">
+          <span><kbd class="kbd">Espaço</kbd> iniciar/pausar</span>
+          <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> ±10 ppm</span>
+          <span><kbd class="kbd">F</kbd> modo foco</span>
+          <span>Clique em qualquer trecho para saltar</span>
+        </div>
+        <div class="result" id="gd-result" hidden></div>
+      </section>
+
+      <!-- RSVP -->
+      <section class="view" id="v-rsvp" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>RSVP</h1>
+            <p class="lead">As palavras surgem em sequência no mesmo ponto, eliminando o movimento dos olhos. Fixe a letra em destaque e deixe o sentido chegar sem repetir palavra por palavra.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-read-prefs>Aa Aparência</button>
+            <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Modo foco</button>
+          </div>
+        </div>
+
+        <div class="controls-card focus-hide">
+          <div class="controls">
+            <label class="ctl" style="flex:1 1 240px">Texto<select id="rs-text" class="textsel"></select></label>
+            <label class="ctl">
+              <span class="ctl-head">Velocidade <output id="rs-ppm-o"></output><button class="chip-btn" id="rs-target" type="button" hidden></button></span>
+              <input type="range" id="rs-ppm" min="100" max="1000" step="10" value="320">
+            </label>
+            <label class="ctl">Palavras por vez<select id="rs-n"><option>1</option><option>2</option><option>3</option></select></label>
+            <label class="ctl chk"><input type="checkbox" id="rs-ramp">Progressivo (+50% até o fim)</label>
+            <div class="row"><button class="btn primary" id="rs-play" type="button">Iniciar</button><button class="btn" id="rs-reset" type="button">Reiniciar</button></div>
+          </div>
+        </div>
+
+        <div class="rsvp-wrap" style="position:relative">
+          <div class="stage-meta">
+            <span class="stage-meta-title" id="rs-title"></span>
+            <span class="stage-meta-stat"><span id="rs-live-ppm"></span><span id="rs-stat"></span></span>
+          </div>
+          <div class="rsvp" id="rs-stage" aria-live="off"><span class="pre"></span><span class="piv"></span><span class="post"></span></div>
+          <div class="bar"><div id="rs-bar"></div></div>
+          <div class="cd-overlay" id="rs-cd" hidden></div>
+        </div>
+
+        <div class="shortcuts focus-hide">
+          <span><kbd class="kbd">Espaço</kbd> iniciar/pausar</span>
+          <span><kbd class="kbd">↑</kbd> <kbd class="kbd">↓</kbd> ±10 ppm</span>
+          <span><kbd class="kbd">←</kbd> <kbd class="kbd">→</kbd> voltar/avançar (pausado)</span>
+          <span><kbd class="kbd">F</kbd> modo foco</span>
+        </div>
+        <div class="result" id="rs-result" hidden></div>
+      </section>
+
+      <!-- SCHULTE -->
+      <section class="view" id="v-schulte" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Tabela de Schulte</h1>
+            <p class="lead">Fixe o olhar no centro da grade e clique os números em ordem crescente usando a visão periférica, sem passear os olhos. Ideal como aquecimento de 2 minutos.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Modo foco</button>
+          </div>
+        </div>
+
+        <div class="controls-card">
+          <div class="controls" style="align-items:center">
+            <label class="ctl">Tamanho<select id="sc-n"><option value="3">3 × 3</option><option value="4">4 × 4</option><option value="5" selected>5 × 5</option><option value="6">6 × 6</option><option value="7">7 × 7</option></select></label>
+            <label class="ctl chk"><input type="checkbox" id="sc-dot-opt" checked>Ponto central</label>
+            <button class="btn primary" id="sc-start" type="button">Iniciar</button>
+            <span class="timer" id="sc-timer">0,0 s</span>
+            <span class="prog-pill" id="sc-next"></span>
+            <span class="note mono" id="sc-errs"></span>
+            <span class="note" id="sc-best"></span>
+          </div>
+        </div>
+
+        <div class="sch-wrap">
+          <div id="sch-grid"></div>
+          <div class="sch-center" id="sch-dot" aria-hidden="true"></div>
+          <div class="sch-idle" id="sch-idle" role="button" tabindex="0">
+            <strong>Fixe o olhar no centro</strong>
+            <span>Clique aqui ou aperte Iniciar para gerar uma nova grade.</span>
+          </div>
+        </div>
+        <div class="result" id="sc-result" hidden></div>
+      </section>
+
+      <!-- FLASH -->
+      <section class="view" id="v-flash" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Flash</h1>
+            <p class="lead">Um estímulo surge por uma fração de segundo. Digite o que viu e confirme com Enter. A cada acerto o nível sobe; a cada erro, recua.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Modo foco</button>
+          </div>
+        </div>
+
+        <div class="controls-card">
+          <div class="controls" style="align-items:center">
+            <label class="ctl">Conteúdo<select id="fl-mode"><option value="digitos">Dígitos</option><option value="palavras" selected>Palavras</option><option value="frases">Frases</option></select></label>
+            <label class="ctl">Exposição<select id="fl-dur"><option value="1000">1000 ms</option><option value="750">750 ms</option><option value="500">500 ms</option><option value="400">400 ms</option><option value="350">350 ms</option><option value="300" selected>300 ms</option><option value="250">250 ms</option><option value="200">200 ms</option><option value="150">150 ms</option><option value="120">120 ms</option><option value="100">100 ms</option><option value="80">80 ms</option><option value="50">50 ms</option></select></label>
+            <button class="btn primary" id="fl-start" type="button">Iniciar</button>
+            <span class="prog-pill" id="fl-lvl"></span>
+            <span class="note mono" id="fl-count"></span>
+          </div>
+          <div class="dots" id="fl-dots" aria-hidden="true"></div>
+        </div>
+
+        <div class="stage"><div id="fl-disp">+</div></div>
+        <form class="row" id="fl-form">
+          <label class="ctl">O que você viu?<input type="text" id="fl-in" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></label>
+          <button class="btn" id="fl-ok" disabled>Confirmar</button>
+        </form>
+        <div class="fb" id="fl-fb" role="status"></div>
+        <div class="result" id="fl-result" hidden></div>
+      </section>
+
+      <!-- PERIFERIA -->
+      <section class="view" id="v-periferia" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Periferia</h1>
+            <p class="lead">Mantenha o olhar fixo no ponto central. Dois grupos de letras piscam nas laterais por 180 ms — rápido demais para mover os olhos. Diga se eram iguais.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Modo foco</button>
+          </div>
+        </div>
+
+        <div class="controls-card">
+          <div class="controls" style="align-items:center">
+            <label class="ctl" id="pf-wctl">Largura<select id="pf-w"><option value="100">100%</option><option value="75">75%</option><option value="50">50%</option></select></label>
+            <button class="btn primary" id="pf-start" type="button">Iniciar</button>
+            <span class="prog-pill" id="pf-dist"></span>
+            <span class="note mono" id="pf-count"></span>
+          </div>
+          <div class="dots" id="pf-dots" aria-hidden="true"></div>
+        </div>
+
+        <div class="stage" id="pf-stage"><div id="pf-dot"></div><div class="pf-item" id="pf-l"></div><div class="pf-item" id="pf-r"></div></div>
+        <div class="row">
+          <button class="btn" id="pf-same" type="button" disabled><kbd class="kbd">←</kbd> Iguais</button>
+          <button class="btn" id="pf-diff" type="button" disabled>Diferentes <kbd class="kbd">→</kbd></button>
+          <span class="fb" id="pf-fb" role="status"></span>
+        </div>
+        <div class="result" id="pf-result" hidden></div>
+      </section>
+
+      <!-- BUSCA VISUAL -->
+      <section class="view" id="v-busca" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Busca visual</h1>
+            <p class="lead">Encontre todas as ocorrências da palavra-alvo entre palavras parecidas. Varra em linhas sem ler palavra por palavra — a marcha de busca (scanning).</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Modo foco</button>
+          </div>
+        </div>
+
+        <div class="controls-card">
+          <div class="controls" style="align-items:center">
+            <button class="btn primary" id="bs-start" type="button">Iniciar</button>
+            <span id="bs-info" class="row"></span>
+            <span class="timer" id="bs-timer">0,0 s</span>
+          </div>
+        </div>
+
+        <div class="paper bs-stage" id="bs-stage">
+          <div class="bs-idle" id="bs-idle">
+            <strong>Pronto para varrer</strong>
+            <span>Aperte Iniciar para sortear a palavra-alvo entre 48 opções parecidas.</span>
+          </div>
+          <div id="bs-grid"></div>
+        </div>
+        <div class="result" id="bs-result" hidden></div>
+      </section>
+
+      <!-- TREINOS -->
+      <section class="view" id="v-treino" hidden>
+        <div id="tr-pick" class="tr-pick">
+          <div class="view-head">
+            <div class="view-head-txt">
+              <h1>Treinos</h1>
+              <p class="lead">Cada módulo gera uma tabela de 20 linhas para varrer no ritmo do metrônomo. Ao encerrar, tempo, bpm, módulo e nível entram no histórico.</p>
+            </div>
+            <div class="view-acts">
+              <button class="btn" type="button" data-tr-help><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Como treinar</button>
+            </div>
+          </div>
+          <div class="tr-mods" id="tr-mods"></div>
+        </div>
+
+        <div id="tr-run" hidden>
+          <div class="tr-bar panel">
+            <div class="tr-head">
+              <button class="btn sm" id="tr-back" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Módulos</button>
+              <h2 id="tr-title"></h2>
+              <div class="tr-levels" id="tr-levels" role="group" aria-label="Nível"></div>
+              <button class="btn sm" id="tr-new" type="button">Nova tabela</button>
+              <button class="btn sm" type="button" data-tr-help aria-label="Como treinar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>Como treinar</button>
+              <button class="btn sm" type="button" data-focus-btn aria-pressed="false">Foco</button>
+            </div>
+            <div class="tr-ctl">
+              <div class="tr-metro">
+                <span class="tr-beat" id="tr-beat" aria-hidden="true"></span>
+                <button class="btn sm" id="tr-minus" type="button" aria-label="Diminuir 10 bpm">−</button>
+                <input type="range" id="tr-bpm-r" min="20" max="1000" step="5" aria-label="Velocidade do metrônomo">
+                <button class="btn sm" id="tr-plus" type="button" aria-label="Aumentar 10 bpm">+</button>
+                <label class="tr-bpm"><input type="number" id="tr-bpm" min="20" max="1000" step="1" inputmode="numeric" aria-label="Batidas por minuto"> bpm</label>
+                <button class="btn" id="tr-metro" type="button"></button>
+              </div>
+              <div class="tr-clock">
+                <span class="tr-time mono" id="tr-time" aria-live="off">0:00.0</span>
+                <button class="btn primary" id="tr-timer" type="button"></button>
+                <button class="btn danger" id="tr-end" type="button" disabled></button>
+              </div>
+            </div>
+            <p class="note" id="tr-msg"></p>
+          </div>
+          <div class="tr-grid" id="tr-grid"></div>
+        </div>
+      </section>
+
+      <!-- BIBLIOTECA -->
+      <section class="view" id="v-biblioteca" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Biblioteca de textos</h1>
+            <p class="lead">Gere textos inéditos por tema ou cadastre os seus. Para cada texto, a IA monta um banco de perguntas; cada teste sorteia cinco com alternativas embaralhadas.</p>
+            <p class="aistat" id="lb-ai"></p>
+          </div>
+          <div class="view-acts">
+            <button class="btn accent" id="lb-open-gen" type="button">+ Gerar com IA</button>
+            <button class="btn" id="lb-open-add" type="button">+ Cadastrar texto</button>
+          </div>
+        </div>
+
+        <div class="lb-create" id="lb-create" hidden>
+          <div class="lb-tabs">
+            <div class="seg-tabs" role="tablist">
+              <button type="button" role="tab" id="lb-tab-gen" aria-selected="true">Gerar texto inédito</button>
+              <button type="button" role="tab" id="lb-tab-add" aria-selected="false">Cadastrar meu texto</button>
+            </div>
+            <button class="sb-icon-btn" id="lb-close-create" type="button" aria-label="Fechar painel de criação">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+
+          <form class="lb-pane" id="lb-gen">
+            <label class="ctl">Tema<input type="text" id="lg-tema" maxlength="200" placeholder="ex.: história da aviação, proteção de dados, astronomia" required></label>
+            <div class="controls">
+              <label class="ctl">Gênero<select id="lg-tipo"><option value="informativo">Informativo</option><option value="tecnico">Técnico</option><option value="opinativo">Opinativo</option><option value="narrativo">Narrativo (ficção)</option></select></label>
+              <label class="ctl">Tamanho<select id="lg-pal"><option value="300">300 palavras</option><option value="450" selected>450 palavras</option><option value="600">600 palavras</option><option value="900">900 palavras</option><option value="1200">1.200 palavras</option></select></label>
+              <label class="ctl">Dificuldade<select id="lg-nivel"><option value="facil">Fácil</option><option value="medio" selected>Média</option><option value="denso">Densa</option></select></label>
+              <label class="ctl chk" id="lg-shared-wrap" hidden><input type="checkbox" id="lg-shared">Compartilhar com todos os usuários</label>
+            </div>
+            <div class="row">
+              <button class="btn primary" id="lg-submit" type="submit">Gerar texto e questionário</button>
+              <span class="note">Textos escritos por IA podem conter imprecisões factuais; as perguntas cobram só o que está no texto.</span>
+            </div>
+          </form>
+
+          <form class="lb-pane" id="lb-add" hidden>
+            <label class="ctl">Título<input type="text" id="la-title" maxlength="120" required></label>
+            <label class="ctl">Texto<textarea id="la-body" required placeholder="Cole o texto aqui. Separe os parágrafos com uma linha em branco."></textarea></label>
+            <div class="controls">
+              <label class="ctl">Ou carregue um arquivo .txt ou .md<input type="file" id="la-file" accept=".txt,.md,text/plain"></label>
+              <label class="ctl chk"><input type="checkbox" id="la-quiz" checked>Gerar questionário com IA</label>
+              <label class="ctl chk" id="la-shared-wrap" hidden><input type="checkbox" id="la-shared">Compartilhar com todos os usuários</label>
+            </div>
+            <div class="row"><button class="btn primary" id="la-submit" type="submit">Salvar texto</button><span class="note" id="la-count"></span></div>
+          </form>
+        </div>
+
+        <div class="row" id="lb-msg-row" hidden>
+          <span class="fb" id="lb-msg" role="status"></span>
+          <button class="btn sm" id="lb-go" type="button" hidden>Testar agora</button>
+        </div>
+
+        <div class="lb-toolbar">
+          <div class="lb-search-wrap">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <label class="ctl" style="width:100%"><input type="search" id="lb-search" placeholder="Buscar por título..." aria-label="Buscar texto por título"></label>
+          </div>
+          <div class="seg-tabs" id="lb-filter" role="group" aria-label="Filtrar textos">
+            <button type="button" data-f="all" aria-selected="true">Todos</button>
+            <button type="button" data-f="new" aria-selected="false">Inéditos</button>
+            <button type="button" data-f="tested" aria-selected="false">Testados</button>
+            <button type="button" data-f="noquiz" aria-selected="false">Sem questionário</button>
+          </div>
+          <span class="note mono" id="lb-total"></span>
+        </div>
+
+        <div class="tablewrap"><table id="lb-table"></table></div>
+      </section>
+
+      <!-- HISTÓRICO -->
+      <section class="view" id="v-historico" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Histórico</h1>
+            <p class="lead">Seus resultados ficam salvos na sua conta no banco de dados MySQL.</p>
+          </div>
+        </div>
+
+        <h2 class="hs-sub">Evolução por exercício</h2>
+        <p class="note">Compara a média das últimas sessões com as primeiras, na mesma configuração da sessão mais recente. Subir no gráfico sempre significa melhorar.</p>
+        <div class="evo" id="hs-evo"></div>
+
+        <div class="row hs-head">
+          <div class="row"><h2>Sessões</h2><span class="prog-pill" id="hs-count"></span></div>
+          <label class="ctl">Exercício<select id="hs-filter"><option value="">Todos</option></select></label>
+        </div>
+        <div class="tablewrap"><table id="hs-table"></table></div>
+        <div class="row">
+          <button class="btn danger" id="hs-clear" type="button">Apagar histórico</button>
+          <span id="hs-confirm" class="row" hidden>Apagar todos os resultados? <button class="btn danger" id="hs-yes" type="button">Sim, apagar</button><button class="btn" id="hs-no" type="button">Cancelar</button></span>
+        </div>
+      </section>
+
+      <!-- USUÁRIOS (ADMIN) -->
+      <section class="view" id="v-usuarios" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Usuários</h1>
+            <p class="lead">Cadastre e gerencie quem pode acessar o Sacada. Apenas usuários ativos criados aqui conseguem entrar no sistema.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn accent" id="usr-open-new" type="button">+ Novo usuário</button>
+          </div>
+        </div>
+
+        <div class="stats stats-3">
+          <div class="stat"><span class="label">Total de usuários</span><b id="us-total">0</b><small>cadastrados</small></div>
+          <div class="stat"><span class="label">Contas ativas</span><b id="us-active">0</b><small>com acesso liberado</small></div>
+          <div class="stat"><span class="label">Administradores</span><b id="us-admins">0</b><small>com gestão de usuários</small></div>
+        </div>
+
+        <div class="lb-create" id="usr-create" hidden>
+          <div class="lb-tabs">
+            <strong style="font-size:14px">Cadastrar novo usuário</strong>
+            <button class="sb-icon-btn" id="usr-close-new" type="button" aria-label="Fechar cadastro">
+              <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+            </button>
+          </div>
+          <form class="lb-pane" id="usr-new-form">
+            <div class="usr-form-grid">
+              <label class="ctl">Nome<input type="text" id="un-name" maxlength="120" required placeholder="Nome completo"></label>
+              <label class="ctl">E-mail<input type="email" id="un-email" maxlength="190" required placeholder="usuario@exemplo.com"></label>
+              <label class="ctl">Perfil<select id="un-role"><option value="user" selected>Usuário</option><option value="admin">Administrador</option></select></label>
+            </div>
+            <div class="controls">
+              <label class="ctl" style="flex:1 1 240px">Senha inicial (mínimo 6 caracteres)
+                <div class="pw-row">
+                  <input type="text" id="un-pass" minlength="6" maxlength="200" required autocomplete="new-password" placeholder="Defina uma senha inicial">
+                  <button class="btn" id="un-gen" type="button">Gerar senha</button>
+                </div>
+              </label>
+            </div>
+            <div class="row">
+              <button class="btn primary" id="un-submit" type="submit">Cadastrar usuário</button>
+              <span class="fb" id="un-msg" role="alert"></span>
+            </div>
+          </form>
+        </div>
+
+        <div class="lb-toolbar">
+          <div class="lb-search-wrap">
+            <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            <label class="ctl" style="width:100%"><input type="search" id="usr-search" placeholder="Buscar por nome ou e-mail..." aria-label="Buscar usuário"></label>
+          </div>
+          <span class="note mono" id="usr-total-lbl"></span>
+        </div>
+
+        <div class="tablewrap"><table id="usr-table"></table></div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- POPOVER DE APARÊNCIA DE LEITURA -->
+<div class="read-pop" id="read-pop" hidden role="dialog" aria-label="Aparência da leitura">
+  <div class="rp-row">
+    <div class="rp-label"><span>Tamanho do texto</span><span class="mono" id="rp-size-v">19 px</span></div>
+    <div class="rp-seg" role="group" aria-label="Tamanho da fonte">
+      <button type="button" data-read-size="17">P</button>
+      <button type="button" data-read-size="19">M</button>
+      <button type="button" data-read-size="21">G</button>
+      <button type="button" data-read-size="23">GG</button>
+    </div>
+  </div>
+  <div class="rp-row">
+    <div class="rp-label"><span>Largura da coluna</span></div>
+    <div class="rp-seg" role="group" aria-label="Largura da coluna">
+      <button type="button" data-read-measure="54">Estreita</button>
+      <button type="button" data-read-measure="62">Média</button>
+      <button type="button" data-read-measure="72">Ampla</button>
+    </div>
+  </div>
+  <div class="rp-row">
+    <div class="rp-label"><span>Entrelinha</span></div>
+    <div class="rp-seg" role="group" aria-label="Espaçamento entre linhas">
+      <button type="button" data-read-leading="1.6">Compacta</button>
+      <button type="button" data-read-leading="1.8">Normal</button>
+      <button type="button" data-read-leading="2.05">Ampla</button>
+    </div>
+  </div>
+  <div class="rp-row">
+    <div class="rp-label"><span>Tema</span></div>
+    <div class="rp-seg" role="group" aria-label="Tema de leitura">
+      <button type="button" data-theme-opt="light">Papel</button>
+      <button type="button" data-theme-opt="sepia">Sépia</button>
+      <button type="button" data-theme-opt="dark">Noite</button>
+    </div>
+  </div>
+  <label class="ctl chk" style="height:auto"><input type="checkbox" id="rp-cd">Contagem regressiva (3-2-1)</label>
+</div>
+
+<!-- MODAL COMO TREINAR -->
 <dialog class="modal" id="tr-help" aria-labelledby="tr-help-t">
   <form method="dialog" class="modal-h">
     <h2 id="tr-help-t">Como treinar</h2>
@@ -657,554 +877,74 @@ body:not(.locked) #login{display:none}
   <form method="dialog" class="modal-f"><button class="btn primary" value="ok">Entendi</button></form>
 </dialog>
 
-<!-- BIBLIOTECA -->
-<section class="view" id="v-biblioteca" hidden>
-  <h1>Biblioteca de textos</h1>
-  <p class="lead">Um teste só mede leitura de verdade com um texto que você nunca viu. Gere textos novos por tema ou cadastre os seus. Para cada um, a IA monta um banco de perguntas; o teste sorteia cinco e embaralha as alternativas.</p>
-  <p class="aistat" id="lb-ai"></p>
-  <div class="two">
-    <form class="panel" id="lb-gen">
-      <h2>Gerar texto inédito</h2>
-      <label class="ctl">Tema<input type="text" id="lg-tema" maxlength="200" placeholder="ex.: história da aviação, proteção de dados, astronomia" required></label>
-      <div class="controls">
-        <label class="ctl">Gênero<select id="lg-tipo"><option value="informativo">Informativo</option><option value="tecnico">Técnico</option><option value="opinativo">Opinativo</option><option value="narrativo">Narrativo (ficção)</option></select></label>
-        <label class="ctl">Tamanho<select id="lg-pal"><option value="300">300 palavras</option><option value="450" selected>450 palavras</option><option value="600">600 palavras</option><option value="900">900 palavras</option><option value="1200">1.200 palavras</option></select></label>
-        <label class="ctl">Dificuldade<select id="lg-nivel"><option value="facil">Fácil</option><option value="medio" selected>Média</option><option value="denso">Densa</option></select></label>
-      </div>
-      <div class="row"><button class="btn primary">Gerar texto e questionário</button></div>
-      <p class="note">Textos escritos por IA podem ter erros factuais. As perguntas cobram só o que está no texto.</p>
-    </form>
-    <form class="panel" id="lb-add">
-      <h2>Cadastrar meu texto</h2>
-      <label class="ctl">Título<input type="text" id="la-title" maxlength="120" required></label>
-      <label class="ctl">Texto<textarea id="la-body" required placeholder="Cole o texto aqui. Separe os parágrafos com uma linha em branco."></textarea></label>
-      <label class="ctl">Ou carregue um arquivo .txt ou .md<input type="file" id="la-file" accept=".txt,.md,text/plain"></label>
-      <label class="ctl chk"><input type="checkbox" id="la-quiz" checked>Gerar questionário com IA</label>
-      <div class="row"><button class="btn primary">Salvar texto</button><span class="note" id="la-count"></span></div>
-    </form>
+<!-- MODAL PRÉVIA DE TEXTO -->
+<dialog class="modal" id="lb-preview" aria-labelledby="lp-title">
+  <form method="dialog" class="modal-h">
+    <div>
+      <h2 id="lp-title"></h2>
+      <p class="note" id="lp-meta"></p>
+    </div>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <div class="modal-b">
+    <div class="reading" id="lp-body"></div>
   </div>
-  <div class="row"><span class="fb" id="lb-msg" role="status"></span><button class="btn" id="lb-go" type="button" hidden>Testar agora</button></div>
-  <h2>Textos cadastrados</h2>
-  <div class="tablewrap"><table id="lb-table"></table></div>
-</section>
+  <div class="modal-f">
+    <button class="btn" id="lp-close" type="button">Fechar</button>
+    <button class="btn primary" id="lp-test" type="button">Testar este texto</button>
+  </div>
+</dialog>
 
-<!-- HISTÓRICO -->
-<section class="view" id="v-historico" hidden>
-  <h1>Histórico</h1>
-  <p class="lead">Os resultados ficam no arquivo <span class="mono">data/resultados.json</span>, dentro da pasta do projeto.</p>
-  <h2 class="hs-sub">Evolução</h2>
-  <p class="lead">Cada cartão compara a média das suas últimas sessões com a das primeiras, sempre na mesma configuração da sessão mais recente. No gráfico, subir significa melhorar.</p>
-  <div class="evo" id="hs-evo"></div>
-  <div class="row hs-head"><h2>Sessões</h2>
-    <label class="ctl">Exercício<select id="hs-filter"><option value="">Todos</option></select></label></div>
-  <div class="tablewrap"><table id="hs-table"></table></div>
-  <div class="row"><button class="btn danger" id="hs-clear">Apagar histórico</button>
-    <span id="hs-confirm" class="row" hidden>Apagar todos os resultados? <button class="btn danger" id="hs-yes">Sim, apagar</button><button class="btn" id="hs-no">Cancelar</button></span></div>
-</section>
+<!-- MODAL EDITAR USUÁRIO -->
+<dialog class="modal" id="usr-edit" aria-labelledby="ue-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="ue-title">Editar usuário</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <form id="usr-edit-form">
+    <div class="modal-b">
+      <input type="hidden" id="ue-id">
+      <label class="ctl">Nome<input type="text" id="ue-name" maxlength="120" required></label>
+      <label class="ctl">E-mail<input type="email" id="ue-email" maxlength="190" required></label>
+      <label class="ctl">Perfil<select id="ue-role"><option value="user">Usuário</option><option value="admin">Administrador</option></select></label>
+      <label class="ctl">Nova senha (opcional — deixe em branco para manter)<input type="password" id="ue-pass" minlength="6" maxlength="200" autocomplete="new-password" placeholder="Pelo menos 6 caracteres"></label>
+      <p class="fb no" id="ue-msg" role="alert"></p>
+    </div>
+    <div class="modal-f">
+      <button class="btn" id="ue-cancel" type="button">Cancelar</button>
+      <button class="btn primary" id="ue-submit" type="submit">Salvar alterações</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- MODAL ALTERAR PRÓPRIA SENHA -->
+<dialog class="modal" id="pw-modal" aria-labelledby="pw-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="pw-title">Alterar senha</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <form id="pw-form">
+    <div class="modal-b">
+      <label class="ctl">Senha atual<input type="password" id="pw-cur" autocomplete="current-password" required></label>
+      <label class="ctl">Nova senha (mínimo 6 caracteres)<input type="password" id="pw-new" minlength="6" maxlength="200" autocomplete="new-password" required></label>
+      <label class="ctl">Confirmar nova senha<input type="password" id="pw-conf" minlength="6" maxlength="200" autocomplete="new-password" required></label>
+      <p class="fb no" id="pw-msg" role="alert"></p>
+    </div>
+    <div class="modal-f">
+      <button class="btn" id="pw-cancel" type="button">Cancelar</button>
+      <button class="btn primary" id="pw-submit" type="submit">Atualizar senha</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- TOAST -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden>
+  <span id="toast-msg"></span>
+  <button class="btn sm" id="toast-act" type="button" hidden></button>
+  <button class="sb-icon-btn" id="toast-close" type="button" aria-label="Fechar aviso" style="color:inherit">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+  </button>
 </div>
 
-<script>
-const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const store={get(k,d){try{const v=localStorage.getItem('sacada_'+k);return v?JSON.parse(v):d}catch(e){return d}},
-             set(k,v){try{localStorage.setItem('sacada_'+k,JSON.stringify(v))}catch(e){}}};
-let results=[],pendingTest=null;
-/* ---------- autenticação: token assinado pelo servidor, guardado no navegador ---------- */
-const AUTH={get(){try{return localStorage.getItem('sacada_auth')||''}catch(e){return''}},
-            set(t){try{t?localStorage.setItem('sacada_auth',t):localStorage.removeItem('sacada_auth')}catch(e){}}};
-function authHeaders(){const t=AUTH.get();return t?{'Authorization':'Bearer '+t}:{}}
-function logout(msg){AUTH.set('');document.body.classList.add('locked');trLeave();gdStop();rsStop();scStop();flStop();pfStop();bsStop();
-  $('#lg-msg').textContent=msg||'';$('#lg-pass').value='';$('#lg-pass').focus()}
-async function checkAuth(){const r=await fetch('/api/auth',{headers:authHeaders()});const d=await r.json();
-  $('#logout').hidden=!d.required;return !d.required||d.valid}
-async function api(method,url,body){const h=authHeaders();if(body)h['Content-Type']='application/json';
-  const r=await fetch(url,{method,headers:h,body:body?JSON.stringify(body):undefined});
-  let d=null;try{d=await r.json()}catch(e){}
-  if(r.status===401&&d&&d.auth){logout(d.error);const e=new Error(d.error);e.auth=true;throw e}
-  if(!r.ok)throw new Error(d&&d.error||'Erro '+r.status+' no servidor.');return d}
-function logResult(ex,data){const r=Object.assign({ex,t:Date.now()},data);results.push(r);api('POST','/api/resultados',r).catch(()=>{})}
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt=n=>Math.round(n).toLocaleString('pt-BR');
-const sec=n=>n.toFixed(1).replace('.',',')+' s';
-const rand=n=>Math.floor(Math.random()*n);
-const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
-const wordsOf=s=>s.trim().split(/\s+/).filter(Boolean);
-const dayKey=t=>{const d=new Date(t);return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
-const EXN={teste:'Teste',guia:'Guia visual',rsvp:'RSVP',schulte:'Schulte',flash:'Flash',periferia:'Periferia',busca:'Busca',treino:'Treino'};
-
-let TEXTS=[],AI={configured:false,model:""};
-
-function getText(id){return TEXTS.find(t=>t.id===id)||TEXTS[0]||{id:'',title:'',body:'Nenhum texto cadastrado. Abra a Biblioteca e cadastre ou gere um texto.',qs:null,words:11}}
-function testCount(){const c={};results.forEach(r=>{if(r.ex==='teste')c[r.text]=(c[r.text]||0)+1});return c}
-function fillSelects(){const cnt=testCount();
-  $$('.textsel').forEach(s=>{const v=s.value,isT=s.id==='ts-text';s.innerHTML='';
-    TEXTS.forEach(t=>{let l=t.title+' ('+t.words+' palavras)';if(isT)l+=!t.qs?' · sem questionário':cnt[t.id]?' · testado '+cnt[t.id]+'×':' · inédito';s.add(new Option(l,t.id))});
-    if(v&&TEXTS.some(t=>t.id===v))s.value=v;
-    else if(isT){const nx=TEXTS.find(t=>t.qs&&!cnt[t.id])||TEXTS.find(t=>t.qs);if(nx)s.value=nx.id}})}
-function paragraphs(body,box,spans,n,groups){box.innerHTML='';body.trim().split(/\n\s*\n/).forEach(p=>{const el=document.createElement('p');
-  if(spans){const ws=wordsOf(p);for(let i=0;i<ws.length;i+=n||1){const gw=document.createElement('span');gw.className='gg';const g=[];
-      ws.slice(i,i+(n||1)).forEach((w,j)=>{const s=document.createElement('span');s.textContent=w;if(j)gw.append(' ');gw.append(s);spans.push(s);g.push(s)});
-      el.append(gw,' ');if(groups)groups.push(g)}}else el.textContent=p.replace(/\s+/g,' ');
-  box.append(el)})}
-
-/* ---------- plano e dashboard ---------- */
-function baseline(){const t=results.filter(r=>r.ex==='teste');if(!t.length)return null;
-  const last=t[t.length-1];const week=Math.min(3,Math.floor((Date.now()-t[0].t)/6048e5));
-  const r10=n=>Math.round(n/10)*10;
-  return {last,week,guia:r10(last.ppm*[1.15,1.25,1.35,1.45][week]),rsvp:r10(last.ppm*[1.3,1.45,1.6,1.75][week])}}
-function renderDash(){
-  const b=baseline(),tests=results.filter(r=>r.ex==='teste');
-  $('#st-ppm').textContent=b?fmt(b.last.ppm):'–';
-  $('#st-comp').textContent=b&&b.last.comp!=null?Math.round(b.last.comp*100)+'%':'–';
-  $('#st-ef').textContent=b&&b.last.comp!=null?fmt(b.last.ppm*b.last.comp):'–';
-  const days=new Set(results.map(r=>dayKey(r.t)));let s=0,d=new Date();
-  if(!days.has(dayKey(d)))d.setDate(d.getDate()-1);
-  while(days.has(dayKey(d))){s++;d.setDate(d.getDate()-1)}
-  $('#st-streak').textContent=s;
-  $('#plan-note').textContent=b?'Semana '+(b.week+1)+' do plano. Alvos calculados sobre sua base de '+fmt(b.last.ppm)+' ppm.':'Faça o teste primeiro. Ele define sua linha de base e as velocidades-alvo dos exercícios.';
-  $('#plan-start').hidden=!b;$('#plan-confirm').hidden=true;$('#plan-reset').hidden=false;
-  if(b){const d0=new Date(tests[0].t),d1=new Date(tests[0].t+b.week*6048e5+6048e5);
-    $('#plan-start-txt').textContent='Plano iniciado em '+d0.toLocaleDateString('pt-BR')+' (primeiro teste). A semana '+(b.week+1)+(b.week<3?' termina em '+d1.toLocaleDateString('pt-BR')+'.':' é a última; os alvos ficam fixos.')}
-  $$('#plan-table tr').forEach((tr,i)=>{if(!i)return;const c=tr.cells,k=i-1;
-    if(c[1].dataset.rel==null){c[1].dataset.rel=c[1].textContent;c[2].dataset.rel=c[2].textContent}
-    const r10=n=>Math.round(n/10)*10;
-    c[1].textContent=b?r10(b.last.ppm*[1.15,1.25,1.35,1.45][k])+' ppm':c[1].dataset.rel;
-    c[2].textContent=b?r10(b.last.ppm*[1.3,1.45,1.6,1.75][k])+' ppm':c[2].dataset.rel;
-    tr.style.background=b&&k===b.week?'var(--soft)':'';tr.style.fontWeight=b&&k===b.week?'600':''});
-  if(b)$('#plan-start-txt').textContent+=' Alvos: Guia visual '+b.guia+' ppm · RSVP '+b.rsvp+' ppm.';
-  const today=dayKey(Date.now()),done=new Set(results.filter(r=>dayKey(r.t)===today).map(r=>r.ex));
-  const steps=[['schulte','Tabela de Schulte','Aquecimento da atenção visual. Duas ou três tabelas.','2 min'],
-    ['periferia','Periferia','Uma série de 12 rodadas.','2 min'],
-    ['flash','Flash','Palavras ou frases, 10 rodadas.','2 min'],
-    ['guia','Guia visual',b?'Alvo de hoje: '+b.guia+' ppm.':'O exercício principal. Um texto inteiro.','5 min'],
-    ['rsvp','RSVP',b?'Alvo de hoje: '+b.rsvp+' ppm.':'Sobrecarga de ritmo. Um texto.','3 min'],
-    ['teste','Teste com compreensão',tests.length?'Uma vez por semana, com texto novo.':'Comece por aqui.','4 min']];
-  if(!tests.length)steps.unshift(steps.pop());
-  $('#steps').innerHTML=steps.map(x=>'<li class="'+(done.has(x[0])?'done':'')+'"><span class="tick"></span><span><a href="#'+x[0]+'">'+x[1]+'</a><small>'+x[2]+'</small></span><span class="min">'+x[3]+'</span></li>').join('');
-  renderChart(tests);
-}
-function renderChart(tests){
-  const el=$('#chart');const W=Math.max(280,el.clientWidth||560),H=230,L=40,R=44,T=14,B=26;
-  const maxV=Math.max(400,...tests.map(t=>t.ppm));const yMax=Math.ceil(maxV*1.1/100)*100;
-  const y=v=>T+(H-T-B)*(1-v/yMax),x=i=>tests.length<2?L+(W-L-R)/2:L+(W-L-R)*i/(tests.length-1);
-  let s='<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Evolução da velocidade de leitura nos testes">';
-  s+='<rect x="'+L+'" y="'+y(300)+'" width="'+(W-L-R)+'" height="'+(y(200)-y(300))+'" fill="var(--band)"/>';
-  for(let v=0;v<=yMax;v+=100){s+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)" stroke-width="1"/><text x="'+(L-8)+'" y="'+(y(v)+4)+'" text-anchor="end" fill="var(--muted)" style="font:11px var(--mono)">'+v+'</text>'}
-  s+='<text x="'+(L+8)+'" y="'+(y(300)+15)+'" fill="var(--muted)" style="font:11.5px var(--ui)">faixa típica de adulto, 200 a 300 ppm</text>';
-  if(!tests.length){s+='<text x="'+(L+(W-L-R)/2)+'" y="'+(y(100)+4)+'" text-anchor="middle" fill="var(--ink)" style="font:600 14px var(--ui)">Seu primeiro teste aparece aqui</text>'}
-  else{
-    const line=(f,st)=>{const pts=tests.map((t,i)=>f(t)==null?null:[x(i),y(f(t))]).filter(Boolean);if(!pts.length)return '';
-      return (pts.length>1?'<path d="M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')+'" fill="none" '+st+'/>':'')+pts.map(p=>'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="3.5" fill="var(--surface)" '+st.replace(/stroke-dasharray="[^"]*"/,'')+'/>').join('')};
-    s+=line(t=>t.comp!=null?t.ppm*t.comp:null,'stroke="var(--good)" stroke-width="2" stroke-dasharray="5 4"');
-    s+=line(t=>t.ppm,'stroke="var(--accent)" stroke-width="2"');
-    /* média móvel da velocidade efetiva: últimos MM testes com compreensão */
-    const MM=3,mm=[],win=[];
-    tests.forEach((t,i)=>{if(t.comp==null)return;win.push(t.ppm*t.comp);if(win.length>MM)win.shift();if(win.length===MM)mm.push([x(i),y(win.reduce((a,b)=>a+b,0)/MM)])});
-    if(mm.length>1)s+='<path d="M'+mm.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')+'" fill="none" stroke="var(--ink)" stroke-opacity=".45" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>';
-    const l=tests[tests.length-1];
-    s+='<text x="'+(x(tests.length-1)+8)+'" y="'+(y(l.ppm)+4)+'" fill="var(--ink)" style="font:600 12px var(--mono)">'+fmt(l.ppm)+'</text>';
-    if(l.comp!=null&&Math.abs(y(l.ppm)-y(l.ppm*l.comp))>13)s+='<text x="'+(x(tests.length-1)+8)+'" y="'+(y(l.ppm*l.comp)+4)+'" fill="var(--muted)" style="font:12px var(--mono)">'+fmt(l.ppm*l.comp)+'</text>';
-    s+='<text x="'+L+'" y="'+(H-6)+'" fill="var(--muted)" style="font:11px var(--ui)">'+new Date(tests[0].t).toLocaleDateString('pt-BR')+'</text>';
-    if(tests.length>1)s+='<text x="'+(W-R)+'" y="'+(H-6)+'" text-anchor="end" fill="var(--muted)" style="font:11px var(--ui)">'+new Date(l.t).toLocaleDateString('pt-BR')+'</text>';
-  }
-  el.innerHTML=s+'</svg>';
-}
-
-/* ---------- teste ---------- */
-const TS={};
-function tsReset(){$('#ts-controls').hidden=false;$('#ts-paper').hidden=true;$('#ts-doneRow').hidden=true;$('#ts-quiz').hidden=true}
-$('#ts-start').onclick=()=>{TS.text=getText($('#ts-text').value);
-  TS.qs=TS.text.qs&&TS.text.qs.length?shuffle(TS.text.qs).slice(0,5).map(q=>{const ord=shuffle(q.o.map((_,i)=>i));return {q:q.q,o:ord.map(i=>q.o[i]),a:ord.indexOf(q.a)}}):null;
-  paragraphs(TS.text.body,$('#ts-body'));
-  $('#ts-controls').hidden=true;$('#ts-result').hidden=true;$('#ts-quiz').hidden=true;$('#ts-paper').hidden=false;$('#ts-doneRow').hidden=false;TS.t0=performance.now()};
-$('#ts-done').onclick=()=>{const mins=(performance.now()-TS.t0)/60000;TS.ppm=wordsOf(TS.text.body).length/mins;TS.secs=mins*60;
-  $('#ts-paper').hidden=true;$('#ts-doneRow').hidden=true;
-  if(!TS.qs)return tsFinish(null);
-  const f=$('#ts-quiz');f.innerHTML='<h2>Perguntas</h2><p class="note">Responda de memória.</p>'+TS.qs.map((q,i)=>'<fieldset><legend>'+(i+1)+'. '+esc(q.q)+'</legend>'+q.o.map((o,j)=>'<label><input type="radio" name="q'+i+'" id="ts-q'+i+'-'+j+'" value="'+j+'">'+esc(o)+'</label>').join('')+'</fieldset>').join('')+'<div class="row"><button class="btn primary">Ver resultado</button><span class="note" id="ts-warn"></span></div>';
-  f.hidden=false};
-$('#ts-quiz').onsubmit=e=>{e.preventDefault();const f=e.target;let hit=0;
-  if(TS.qs.some((q,i)=>!f.querySelector('input[name=q'+i+']:checked'))){$('#ts-warn').textContent='Responda todas as perguntas.';return}
-  TS.qs.forEach((q,i)=>{const c=f.querySelector('input[name=q'+i+']:checked');if(+c.value===q.a)hit++;else c.parentElement.classList.add('wrong');
-    f.querySelector('#ts-q'+i+'-'+q.a).parentElement.classList.add('right')});
-  f.querySelectorAll('input,button').forEach(x=>x.disabled=true);tsFinish(hit/TS.qs.length)};
-function tsFinish(comp){logResult('teste',{ppm:Math.round(TS.ppm),comp,text:TS.text.id});
-  let msg;if(comp==null)msg='Texto sem questionário: só a velocidade foi medida. Gere as perguntas na Biblioteca.';
-  else if(comp<.6)msg='Compreensão abaixo de 60%. Você passou do seu limite neste texto; nos treinos, não suba a velocidade esta semana.';
-  else if(comp<.85)msg='Compreensão adequada. Mantenha os alvos do plano.';
-  else msg='Compreensão alta. Há folga para forçar o ritmo nos treinos.';
-  $('#ts-result').innerHTML='<strong>'+fmt(TS.ppm)+' ppm'+(comp!=null?' · '+Math.round(comp*100)+'% de compreensão · '+fmt(TS.ppm*comp)+' ppm efetivos':'')+'</strong><span>'+wordsOf(TS.text.body).length+' palavras em '+sec(TS.secs)+'. '+msg+'</span><div class="row"><button class="btn" id="ts-again">Outro texto</button><a class="btn" href="#inicio" style="text-decoration:none">Ver painel</a></div>';
-  $('#ts-result').hidden=false;$('#ts-again').onclick=()=>{fillSelects();tsReset();$('#ts-result').hidden=true};applyTargets()}
-
-/* ---------- guia ---------- */
-const G={i:0,spans:[],timer:null,playing:false,done:false};
-function gdLoad(){gdStop();G.spans=[];G.groups=[];G.k=0;G.i=0;G.done=false;paragraphs(getText($('#gd-text').value).body,$('#gd-body'),G.spans,+$('#gd-n').value,G.groups);$('#guia-box').scrollTop=0;$('#gd-bar').style.width='0';$('#gd-result').hidden=true;$('#gd-play').textContent='Iniciar'}
-function gdStop(){clearTimeout(G.timer);G.playing=false;if(!G.done)$('#gd-play').textContent=G.i?'Continuar':'Iniciar'}
-function gdTick(){const n=+$('#gd-n').value;$$('#gd-body .on').forEach(s=>{s.classList.remove('on');s.classList.add('read')});
-  if(G.k>=G.groups.length){G.done=true;G.playing=false;$('#gd-play').textContent='Iniciar';logResult('guia',{ppm:+$('#gd-ppm').value,n,words:G.spans.length});
-    $('#gd-result').innerHTML='<strong>'+G.spans.length+' palavras a '+$('#gd-ppm').value+' ppm</strong><span>Recapitule de memória os pontos principais. Se conseguir, suba 20 ppm na próxima; se não, repita neste ritmo.</span>';$('#gd-result').hidden=false;return}
-  const g=G.groups[G.k++];g.forEach(s=>s.classList.add('on'));const box=$('#guia-box');box.scrollTop=g[0].offsetTop-box.clientHeight*.4;
-  G.i+=g.length;$('#gd-bar').style.width=(100*G.i/G.spans.length)+'%';
-  let d=60000/+$('#gd-ppm').value*g.length;if(/[.!?]["”)]?$/.test(g[g.length-1].textContent))d*=1.35;
-  G.timer=setTimeout(gdTick,d)}
-function gdToggle(){if(G.playing)return gdStop();if(G.done)gdLoad();G.playing=true;$('#gd-play').textContent='Pausar';gdTick()}
-$('#gd-play').onclick=gdToggle;$('#gd-reset').onclick=gdLoad;$('#gd-text').onchange=gdLoad;$('#gd-n').onchange=gdLoad;
-$('#gd-erase').onchange=e=>$('#guia-box').classList.toggle('erase',e.target.checked);
-
-/* ---------- rsvp ---------- */
-const R={i:0,tokens:[],timer:null,playing:false,done:false,t0:0,elapsed:0};
-function rsDraw(g){const st=$('#rs-stage'),s=g.join(' ');st.classList.toggle('multi',g.length>1);
-  let p;if(g.length>1)p=Math.floor(s.length/2);else{const l=s.replace(/[^\p{L}\p{N}]/gu,'').length;p=l<=1?0:l<=5?1:l<=9?2:l<=13?3:4;p=Math.min(p,s.length-1)}
-  st.children[0].textContent=s.slice(0,p);st.children[1].textContent=s.charAt(p);st.children[2].textContent=s.slice(p+1)}
-function rsLoad(){rsStop();R.tokens=wordsOf(getText($('#rs-text').value).body);R.i=0;R.done=false;R.elapsed=0;rsDraw(['pronto']);$('#rs-bar').style.width='0';$('#rs-result').hidden=true;$('#rs-play').textContent='Iniciar'}
-function rsStop(){clearTimeout(R.timer);if(R.playing)R.elapsed+=performance.now()-R.t0;R.playing=false;if(!R.done)$('#rs-play').textContent=R.i?'Continuar':'Iniciar'}
-function rsTick(){if(R.i>=R.tokens.length){R.elapsed+=performance.now()-R.t0;R.playing=false;R.done=true;$('#rs-play').textContent='Iniciar';
-    const real=R.tokens.length/(R.elapsed/60000);logResult('rsvp',{ppm:+$('#rs-ppm').value,real:Math.round(real),words:R.tokens.length,ramp:$('#rs-ramp').checked});
-    $('#rs-result').innerHTML='<strong>'+fmt(real)+' ppm reais</strong><span>'+R.tokens.length+' palavras em '+sec(R.elapsed/1000)+', já contando as pausas de pontuação. Diga em voz alta sobre o que era o texto. Se não souber, reduza 40 ppm.</span>';$('#rs-result').hidden=false;return}
-  const n=+$('#rs-n').value,g=[];
-  // o grupo termina na palavra com pontuação, para a pausa cair no lugar certo
-  while(g.length<n&&R.i+g.length<R.tokens.length){const w=R.tokens[R.i+g.length];g.push(w);if(RS_PAUSE.test(w))break}
-  rsDraw(g);R.i+=g.length;$('#rs-bar').style.width=(100*R.i/R.tokens.length)+'%';
-  let ppm=+$('#rs-ppm').value;if($('#rs-ramp').checked)ppm*=1+.5*R.i/R.tokens.length;
-  const w=60000/ppm,last=g[g.length-1];let d=w*g.length;
-  // pausa extra somada (não só multiplicada), com piso para continuar perceptível em velocidades altas
-  if(RS_END.test(last))d+=Math.max(w*.9,180);else if(RS_COMMA.test(last))d+=Math.max(w*.45,90);
-  if(g.length===1&&last.length>9)d+=w*.2;
-  R.timer=setTimeout(rsTick,d)}
-const RS_END=/[.!?…]+["'”’»)\]]*$/,RS_COMMA=/[,;:—–]["'”’»)\]]*$/,RS_PAUSE=/[.!?…,;:—–]["'”’»)\]]*$/;
-function rsToggle(){if(R.playing)return rsStop();if(R.done)rsLoad();R.playing=true;R.t0=performance.now();$('#rs-play').textContent='Pausar';rsTick()}
-$('#rs-play').onclick=rsToggle;$('#rs-reset').onclick=rsLoad;$('#rs-text').onchange=rsLoad;
-
-/* ---------- schulte ---------- */
-const S={next:1,n:5,t0:0,int:null,errs:0,on:false};
-function scBest(){const n=+$('#sc-n').value,b=results.filter(r=>r.ex==='schulte'&&r.n===n).map(r=>r.time);$('#sc-best').textContent=b.length?'Seu melhor em '+n+' × '+n+': '+sec(Math.min(...b)):''}
-function scStop(){clearInterval(S.int);S.on=false}
-// estado inicial: grade vazia e cronômetro parado até clicar em "Iniciar"
-function scReady(){scStop();S.n=+$('#sc-n').value;$('#sc-result').hidden=true;$('#sc-timer').textContent=sec(0);$('#sc-start').textContent='Iniciar';
-  const g=$('#sch-grid');g.style.gridTemplateColumns='repeat('+S.n+',1fr)';g.innerHTML='';
-  for(let i=0;i<S.n*S.n;i++){const b=document.createElement('button');b.className='idle';b.tabIndex=-1;b.setAttribute('aria-hidden','true');b.onclick=scStart;g.append(b)}
-  scBest()}
-function scStart(){scStop();S.n=+$('#sc-n').value;S.next=1;S.errs=0;S.on=true;$('#sc-result').hidden=true;$('#sc-start').textContent='Nova tabela';
-  const g=$('#sch-grid');g.style.gridTemplateColumns='repeat('+S.n+',1fr)';g.innerHTML='';
-  shuffle(Array.from({length:S.n*S.n},(_,i)=>i+1)).forEach(v=>{const b=document.createElement('button');b.textContent=v;b.onclick=()=>scClick(b,v);g.append(b)});
-  S.t0=performance.now();S.int=setInterval(()=>$('#sc-timer').textContent=sec((performance.now()-S.t0)/1000),100);scBest()}
-function scClick(b,v){if(!S.on)return;if(v===S.next){b.classList.add('hit');S.next++;
-    if(S.next>S.n*S.n){const t=(performance.now()-S.t0)/1000;scStop();$('#sc-timer').textContent=sec(t);logResult('schulte',{n:S.n,time:+t.toFixed(1),errs:S.errs});
-      $('#sc-result').innerHTML='<strong>'+sec(t)+'</strong><span>'+S.errs+' erro(s). Referência para 5 × 5: abaixo de 30 s é bom, abaixo de 20 s é muito bom.</span>';$('#sc-result').hidden=false;scBest()}}
-  else{S.errs++;b.classList.add('miss');setTimeout(()=>b.classList.remove('miss'),220)}}
-$('#sc-start').onclick=scStart;$('#sc-n').onchange=scReady;
-
-/* ---------- flash ---------- */
-const WORDS=[['casa','livro','tempo','mundo','porta','verde','noite','campo','papel','festa','linha','ponte','sonho','vento','chuva','pedra','letra','fonte','prato','bolsa','carro','cinto','dente','fundo','gente','hotel','igual','jogo','lugar','mesa','navio','ouvir','palco','queda','rádio','samba','tarde','unha','vidro','zebra','barco','claro','dia','espaço','faixa','gosto','horta','ilha','janta','moeda'],
- ['janela','cidade','caminho','palavra','memória','viagem','leitura','pintura','estrada','relógio','coragem','projeto','sistema','músico','figura','destino','árvore','cadeira','família','jardim','lembrança','mercado','natureza','oficina','paciência','questão','recurso','sabedoria','telefone','vitória','alegria','biscoito','caderno','distância','esperança','fortuna','garrafa','história','imagem','jornada','lanterna','manhã','notícia','objetivo','paisagem','quadrado','revista','semente','tesouro','vizinho'],
- ['montanha','horizonte','floresta','silêncio','aventura','conversa','elefante','mensagem','trabalho','problema','ambiente','harmonia','primavera','abraçar','borboleta','caminhada','descoberta','estrutura','felicidade','geografia','hospitalidade','inspiração','laboratório','movimento','navegação','organização','prioridade','qualidade','realidade','sociedade','tecnologia','umidade','variedade','abundância','biografia','cooperação','dedicação','enciclopédia','fotografia','gratidão','imaginação','liberdade','matemática','oportunidade','personagem','resistência','sensibilidade','tradição','vocabulário'],
- ['biblioteca','arquitetura','compreensão','velocidade','conhecimento','experiência','universidade','temperatura','concentração','aprendizagem','desenvolvimento','administração','comunicação','responsabilidade','possibilidade','investigação','transformação','característica','interpretação','profissional','independência','organizacional','extraordinário','engenharia','infraestrutura','sustentabilidade','criatividade','disponibilidade','entretenimento','fundamental','globalização','improvisação','metodologia','neurociência','observatório','planejamento','questionamento','racionalidade','solidariedade','territorialidade','vulnerabilidade','psicologia','mediterrâneo','paralelepípedo','otorrinolaringologista']];
-const PHRASES=[['céu azul','porta aberta','mar calmo','café quente','rua vazia','livro novo','noite fria','sol forte','vento leve','pão fresco','casa velha','chuva fina','flor branca','lua cheia','água limpa','dia claro','rio largo','festa linda','pedra dura','mesa posta','trem lento','praia deserta','bola rápida','cama macia','luz fraca','carro azul','sopa quente','gato preto','tarde calma','jogo difícil'],
- ['a casa amarela','um dia longo','o trem partiu','chuva de verão','pão com manteiga','luz da manhã','fim de semana','sala de aula','o cão latiu','um bom amigo','a porta bateu','café com leite','o sol nasceu','uma carta antiga','o mar subiu','tarde de domingo','cheiro de mato','copo de suco','a janela abriu','vento do norte','um passo à frente','mapa da cidade','sombra da árvore','som da chuva','o rio secou','vida no campo','a festa acabou','muro de pedra','estrada de terra','noite de lua'],
- ['o vento mudou cedo','ela chegou antes dele','a ponte sobre o rio','um copo de água','o livro está aberto','três linhas por vez','a rua ficou vazia','o relógio parou ontem','a menina cantou baixo','um barco na neblina','meu irmão comprou pão','as folhas caíram todas','o trem atrasou hoje','a loja fecha às seis','nós vimos o mar','o café esfriou na mesa','uma luz no corredor','ele abriu a janela','a chuva passou rápido','o gato subiu no muro','a feira começa cedo','o ônibus não veio','a casa cheirava a bolo','o vizinho tocou violão','a estrada era longa'],
- ['o gato dorme no sofá','a chuva caiu sem parar','ele leu a carta devagar','o ônibus saiu sem atraso','a aula começa às oito','a professora explicou a lição','o menino perdeu o chapéu azul','minha avó faz bolo aos domingos','o carteiro deixou a encomenda','a praia estava cheia de gente','eles caminharam até o farol','a biblioteca fecha mais cedo hoje','o motor fez um barulho estranho','a janela da cozinha ficou aberta','o pássaro pousou na cerca velha','nós jantamos tarde na sexta','o jornal chegou molhado de chuva','ela esqueceu as chaves em casa','o professor corrigiu todas as provas','a ponte estava fechada para obras'],
- ['o menino correu até a praça','ela guardou o livro na estante','o barco voltou antes da noite','a luz da sala ficou acesa','o cachorro esperou o dono na porta','a viagem de trem durou o dia inteiro','meu pai consertou o telhado depois da chuva','as crianças brincaram no quintal até escurecer','a cidade acordou coberta por uma neblina densa','o escritor terminou o capítulo na madrugada fria','a padaria da esquina abre antes do nascer do sol','ela explicou o problema com calma e clareza','o vento forte derrubou as flores do vaso','nós combinamos de nos encontrar na estação central','o músico afinou o violão antes do concerto','a turma inteira aplaudiu quando o resultado saiu','o velho marinheiro contou histórias do mar aberto','a chuva de ontem encheu o rio da cidade']];
-const F={round:0,level:0,hits:0,best:0,cur:'',timers:[],on:false,last:''};
-const norm=s=>s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9 ]/g,'').replace(/\s+/g,' ').trim();
-function flStop(){F.timers.forEach(clearTimeout);F.timers=[];F.on=false;$('#fl-in').disabled=true;$('#fl-ok').disabled=true}
-function flGen(){const m=$('#fl-mode').value;if(m==='digitos'){let s=''+(1+rand(9));for(let i=1;i<Math.min(9,3+F.level);i++)s+=rand(10);return s}
-  const pool=(m==='palavras'?WORDS:PHRASES);const g=pool[Math.min(pool.length-1,F.level)];let w;do{w=g[rand(g.length)]}while(w===F.last);F.last=w;return w}
-function flNext(){if(F.round>=10){flStop();const m=$('#fl-mode').value;logResult('flash',{mode:m,dur:+$('#fl-dur').value,hits:F.hits,best:F.best});
-    $('#fl-disp').textContent='+';$('#fl-result').innerHTML='<strong>'+F.hits+' de 10</strong><span>Nível máximo com acerto: '+F.best+'. Com 8 ou mais acertos, reduza a exposição ou passe de palavras para frases.</span>';$('#fl-result').hidden=false;return}
-  F.round++;$('#fl-count').textContent=F.round+'/10';F.cur=flGen();const inp=$('#fl-in');inp.value='';inp.disabled=true;$('#fl-ok').disabled=true;$('#fl-disp').textContent='+';
-  F.timers.push(setTimeout(()=>{$('#fl-disp').textContent=F.cur;F.timers.push(setTimeout(()=>{$('#fl-disp').textContent=F.cur.replace(/\S/g,'#');inp.disabled=false;$('#fl-ok').disabled=false;inp.focus()},+$('#fl-dur').value))},800))}
-$('#fl-start').onclick=()=>{flStop();F.round=0;F.level=0;F.hits=0;F.best=0;F.on=true;$('#fl-result').hidden=true;$('#fl-fb').textContent='';$('#fl-in').inputMode=$('#fl-mode').value==='digitos'?'numeric':'text';flNext()};
-$('#fl-form').onsubmit=e=>{e.preventDefault();if(!F.on||$('#fl-in').disabled)return;const ok=norm($('#fl-in').value)===norm(F.cur);const fb=$('#fl-fb');
-  $('#fl-in').disabled=true;$('#fl-ok').disabled=true;$('#fl-disp').textContent=F.cur;
-  if(ok){F.hits++;F.level++;F.best=Math.max(F.best,F.level);fb.textContent='Certo';fb.className='fb ok'}else{F.level=Math.max(0,F.level-1);fb.textContent='Era: '+F.cur;fb.className='fb no'}
-  F.timers.push(setTimeout(flNext,1100))};
-
-/* ---------- periferia ---------- */
-const P={round:0,d:14,hits:0,maxD:0,same:false,wait:false,timers:[],on:false};
-function pfStop(){P.timers.forEach(clearTimeout);P.timers=[];P.on=false;P.wait=false;$('#pf-same').disabled=true;$('#pf-diff').disabled=true;$('#pf-l').textContent='';$('#pf-r').textContent=''}
-function pfNext(){if(P.round>=12){pfStop();logResult('periferia',{hits:P.hits,maxD:P.maxD,larg:pfLarg()});
-    $('#pf-result').innerHTML='<strong>'+P.hits+' de 12</strong><span>Maior afastamento com acerto: '+P.maxD+'% da largura para cada lado. Em tela maior, ou mais perto dela, o ângulo visual cresce e o exercício fica mais difícil.</span>';$('#pf-result').hidden=false;return}
-  P.round++;$('#pf-count').textContent=P.round+'/12';
-  P.timers.push(setTimeout(()=>{const A='BCDFGHJKLMNPRSTVXZ',len=P.d>30?3:2;let a='';for(let i=0;i<len;i++)a+=A[rand(A.length)];let b=a;P.same=Math.random()<.5;
-    if(!P.same){const k=rand(len);let c;do{c=A[rand(A.length)]}while(c===a[k]);b=a.slice(0,k)+c+a.slice(k+1)}
-    const l=$('#pf-l'),r=$('#pf-r');l.style.left=(50-P.d)+'%';r.style.left=(50+P.d)+'%';l.textContent=a;r.textContent=b;
-    P.timers.push(setTimeout(()=>{l.textContent='';r.textContent='';P.wait=true;$('#pf-same').disabled=false;$('#pf-diff').disabled=false},180))},800+rand(500)))}
-function pfAnswer(same){if(!P.on||!P.wait)return;P.wait=false;$('#pf-same').disabled=true;$('#pf-diff').disabled=true;const fb=$('#pf-fb');
-  if(same===P.same){P.hits++;P.maxD=Math.max(P.maxD,P.d);P.d=Math.min(42,P.d+4);fb.textContent='Certo';fb.className='fb ok'}
-  else{P.d=Math.max(8,P.d-4);fb.textContent=P.same?'Eram iguais':'Eram diferentes';fb.className='fb no'}
-  P.timers.push(setTimeout(pfNext,500))}
-$('#pf-start').onclick=()=>{pfStop();P.round=0;P.d=14;P.hits=0;P.maxD=0;P.on=true;$('#pf-result').hidden=true;$('#pf-fb').textContent='';pfNext()};
-function pfLarg(){return matchMedia('(min-width:900px)').matches?+$('#pf-w').value:100}
-function pfWidth(){$('#pf-stage').style.setProperty('--pf-w',$('#pf-w').value+'%')}
-try{const w=localStorage.getItem('sacada_pf_w');if(w&&[...$('#pf-w').options].some(o=>o.value===w))$('#pf-w').value=w}catch(e){}
-pfWidth();
-$('#pf-w').onchange=()=>{pfWidth();try{localStorage.setItem('sacada_pf_w',$('#pf-w').value)}catch(e){}};
-$('#pf-same').onclick=()=>pfAnswer(true);$('#pf-diff').onclick=()=>pfAnswer(false);
-
-/* ---------- busca ---------- */
-const SETS=[['prato',['preto','parto','prata','porta','pacto','ponto','trapo','plano','pátio']],
- ['conto',['canto','conta','tonto','ponto','corto','cinto','manto','conde','couro']],
- ['linha',['lenha','minha','ninho','pinha','tinha','lixa','linho','vinha','lunar']],
- ['carta',['corta','curta','casta','cesta','canta','certa','costa','farta','marca']],
- ['mundo',['mando','fundo','mudou','muito','medo','manto','nunca','rumo','surdo']]];
-const B={found:0,n:0,errs:0,t0:0,int:null,on:false,target:''};
-function bsStop(){clearInterval(B.int);B.on=false}
-function bsReady(){bsStop();const g=$('#bs-grid');g.innerHTML='';g.style.display='none';$('#bs-info').textContent='';$('#bs-timer').textContent='';$('#bs-result').hidden=true;$('#bs-start').textContent='Iniciar'}
-function bsStart(){bsStop();const [t,ds]=SETS[rand(SETS.length)];B.target=t;B.n=5+rand(4);B.found=0;B.errs=0;B.on=true;$('#bs-result').hidden=true;
-  const items=Array(B.n).fill(t);while(items.length<48)items.push(ds[rand(ds.length)]);
-  const g=$('#bs-grid');g.style.display='';$('#bs-start').textContent='Nova rodada';g.innerHTML='';shuffle(items).forEach(w=>{const b=document.createElement('button');b.textContent=w;b.onclick=()=>bsClick(b,w);g.append(b)});
-  bsInfo();B.t0=performance.now();B.int=setInterval(()=>$('#bs-timer').textContent=sec((performance.now()-B.t0)/1000),100)}
-function bsInfo(){$('#bs-info').innerHTML='Encontre <span class="target">'+B.target+'</span> <span class="mono">'+B.found+'/'+B.n+'</span>'}
-function bsClick(b,w){if(!B.on||b.classList.contains('found'))return;
-  if(w===B.target){b.classList.add('found');B.found++;bsInfo();if(B.found===B.n){const t=(performance.now()-B.t0)/1000;bsStop();$('#bs-timer').textContent=sec(t);
-      logResult('busca',{n:B.n,time:+t.toFixed(1),errs:B.errs});$('#bs-result').innerHTML='<strong>'+sec(t)+'</strong><span>'+B.n+' alvos entre 48 palavras, '+B.errs+' clique(s) errado(s). '+sec(t/B.n)+' por alvo.</span>';$('#bs-result').hidden=false}}
-  else{B.errs++;b.classList.add('miss');setTimeout(()=>b.classList.remove('miss'),300)}}
-$('#bs-start').onclick=bsStart;
-
-/* ---------- biblioteca ---------- */
-const LB={busy:false,del:null,go:null};
-const SRC={padrao:'texto inicial',manual:'cadastrado por você',ia:'gerado por IA'};
-async function loadTexts(){TEXTS=await api('GET','/api/textos');TEXTS.forEach(t=>t.words=wordsOf(t.body).length)}
-function lbMsg(t,cls,go){const m=$('#lb-msg');m.textContent=t||'';m.className='fb '+(cls||'');LB.go=go||null;$('#lb-go').hidden=!go}
-function goTest(id){pendingTest=id;location.hash='#teste'}
-function laCount(){const n=wordsOf($('#la-body').value).length;$('#la-count').textContent=n?n+' palavras'+(n<80?' (mínimo de 80)':''):''}
-function renderLib(){
-  $('#lb-ai').innerHTML=AI.configured?'<i class="dot on"></i>IA ativa. Modelo: <span class="mono">'+esc(AI.model)+'</span>'
-    :'<i class="dot"></i>IA desativada. Preencha <span class="mono">OPENROUTER_API_KEY</span> no arquivo <span class="mono">.env</span> e reinicie o servidor.';
-  const cnt=testCount(),off=LB.busy?' disabled':'',aoff=(LB.busy||!AI.configured)?' disabled':'';
-  $('#lb-table').innerHTML='<tr><th>Texto</th><th>Palavras</th><th>Questionário</th><th>Testes</th><th>Ações</th></tr>'+(TEXTS.length?TEXTS.slice().reverse().map(t=>
-    '<tr><td><b>'+esc(t.title)+'</b><br><span class="note">'+(SRC[t.source]||'')+'</span></td><td class="mono">'+t.words+'</td><td>'+(t.qs?t.qs.length+' perguntas':'<span class="no">sem questionário</span>')+'</td><td class="mono">'+(cnt[t.id]||0)+'</td>'+
-    '<td><div class="row acts" data-id="'+esc(t.id)+'"><button class="btn sm" data-act="test"'+off+'>Testar</button><button class="btn sm" data-act="quiz"'+aoff+'>'+(t.qs?'Refazer perguntas':'Gerar questionário')+'</button><button class="btn sm danger" data-act="del"'+off+'>'+(LB.del===t.id?'Confirmar exclusão':'Excluir')+'</button></div></td></tr>').join('')
-    :'<tr><td colspan="5">Nenhum texto cadastrado.</td></tr>');
-  $$('#lb-gen button').forEach(b=>b.disabled=LB.busy||!AI.configured);
-  $$('#lb-add button').forEach(b=>b.disabled=LB.busy);
-  $('#la-quiz').disabled=!AI.configured;if(!AI.configured)$('#la-quiz').checked=false}
-async function lbRun(msg,fn){if(LB.busy)return;LB.busy=true;LB.del=null;lbMsg(msg,'wait');renderLib();
-  try{await fn()}catch(e){lbMsg(e.message,'no')}
-  LB.busy=false;fillSelects();renderLib()}
-$('#lb-gen').onsubmit=e=>{e.preventDefault();lbRun('Escrevendo o texto e as perguntas. Pode levar até um minuto.',async()=>{
-  const r=await api('POST','/api/textos/gerar',{tema:$('#lg-tema').value,tipo:$('#lg-tipo').value,palavras:+$('#lg-pal').value,nivel:$('#lg-nivel').value});
-  await loadTexts();lbMsg('Texto criado: "'+r.text.title+'", com '+r.text.qs.length+' perguntas.','ok',r.text.id)})};
-$('#lb-add').onsubmit=e=>{e.preventDefault();const quiz=$('#la-quiz').checked;lbRun(quiz?'Salvando e gerando o questionário. Pode levar até um minuto.':'Salvando.',async()=>{
-  const r=await api('POST','/api/textos',{title:$('#la-title').value,body:$('#la-body').value,quiz});
-  await loadTexts();$('#la-title').value='';$('#la-body').value='';$('#la-file').value='';laCount();
-  if(r.warning)lbMsg(r.warning,'no');else lbMsg('Texto salvo'+(r.text.qs?' com '+r.text.qs.length+' perguntas.':' sem questionário.'),'ok',r.text.id)})};
-$('#la-body').oninput=laCount;
-$('#la-file').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();
-  rd.onload=()=>{$('#la-body').value=rd.result;if(!$('#la-title').value)$('#la-title').value=f.name.replace(/\.[^.]+$/,'');laCount()};rd.readAsText(f)};
-$('#lb-go').onclick=()=>goTest(LB.go);
-$('#lb-table').onclick=e=>{const b=e.target.closest('button[data-act]');if(!b)return;const id=b.parentElement.dataset.id,act=b.dataset.act;
-  if(act==='test')return goTest(id);
-  if(act==='del'){if(LB.del!==id){LB.del=id;return renderLib()}
-    return lbRun('Excluindo.',async()=>{await api('DELETE','/api/textos/'+id);await loadTexts();lbMsg('Texto excluído.','ok')})}
-  if(act==='quiz')lbRun('Gerando as perguntas. Pode levar até um minuto.',async()=>{const r=await api('POST','/api/textos/'+id+'/questionario');await loadTexts();lbMsg('Questionário pronto: '+r.text.qs.length+' perguntas.','ok',id)})};
-
-/* ---------- histórico ---------- */
-function summary(r){switch(r.ex){
-  case 'teste':return fmt(r.ppm)+' ppm'+(r.comp!=null?' · '+Math.round(r.comp*100)+'% · '+fmt(r.ppm*r.comp)+' efetivos':'');
-  case 'guia':return r.ppm+' ppm · grupos de '+r.n+' · '+r.words+' palavras';
-  case 'rsvp':return r.ppm+' ppm nominais · '+r.real+' reais'+(r.ramp?' · progressivo':'');
-  case 'schulte':return r.n+' × '+r.n+' em '+sec(r.time)+' · '+r.errs+' erro(s)';
-  case 'flash':return r.mode+' · '+r.hits+'/10 · '+r.dur+' ms';
-  case 'periferia':return r.hits+'/12 · alcance '+r.maxD+'%';
-  case 'busca':return r.n+' alvos em '+sec(r.time)+' · '+r.errs+' erro(s)';
-  case 'treino':return 'Módulo '+r.mod+' ('+TR_MODS[r.mod-1].name+') · nível '+r.lvl+' · '+clock(r.time*1000)+' · '+r.bpm+' bpm'}return ''}
-/* evolução: métrica principal de cada exercício com fim definido.
-   group = configuração que muda a dificuldade; só sessões iguais à mais recente entram na comparação. */
-const FLM={digitos:'Dígitos',palavras:'Palavras',frases:'Frases'};
-const EVO=[
-  {ex:'schulte',val:r=>r.time,show:sec,low:true,what:'tempo para completar a tabela',group:r=>r.n+' × '+r.n},
-  {ex:'flash',val:r=>r.best,show:v=>'nível '+v,low:false,what:'nível máximo com acerto',group:r=>(FLM[r.mode]||r.mode)+' · '+r.dur+' ms'},
-  {ex:'periferia',val:r=>r.maxD,show:v=>v+'%',low:false,what:'maior afastamento com acerto',group:r=>'largura '+(r.larg||100)+'%'},
-  {ex:'busca',val:r=>r.n?r.time/r.n:null,show:sec,low:true,what:'tempo médio por alvo',group:null},
-  {ex:'treino',val:r=>r.bpm,show:v=>v+' bpm',low:false,what:'ritmo do metrônomo',group:r=>'Módulo '+r.mod+' · nível '+r.lvl}];
-function spark(v,low){if(v.length<2)return '<svg class="spark" aria-hidden="true"></svg>';
-  const W=200,H=44,mn=Math.min(...v),mx=Math.max(...v),span=mx-mn||1;
-  const pts=v.map((x,i)=>{let k=(x-mn)/span;if(low)k=1-k;return (4+(W-8)*i/(v.length-1)).toFixed(1)+','+(4+(H-8)*(1-k)).toFixed(1)});
-  return '<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true"><polyline points="'+pts.join(' ')+'" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>'}
-function renderEvo(){$('#hs-evo').innerHTML=EVO.map(e=>{
-  let rs=results.filter(r=>r.ex===e.ex&&Number.isFinite(e.val(r)));
-  const head=g=>'<div class="evo-h"><h3><a href="#'+e.ex+'">'+EXN[e.ex]+'</a></h3>'+(g?'<small>'+esc(g)+'</small>':'')+'</div>';
-  if(!rs.length)return '<div class="panel">'+head('')+'<p>Nenhuma sessão concluída ainda.</p></div>';
-  const g=e.group?e.group(rs[rs.length-1]):'';if(e.group)rs=rs.filter(r=>e.group(r)===g);
-  const v=rs.map(e.val),last=v[v.length-1],best=e.low?Math.min(...v):Math.max(...v);
-  let delta='';
-  if(v.length>=2){const k=Math.min(3,Math.floor(v.length/2)),avg=a=>a.reduce((s,x)=>s+x,0)/a.length,a=avg(v.slice(0,k)),b=avg(v.slice(-k));
-    const p=a?(b-a)/a:(b>a?1:0),good=e.low?p<0:p>0;
-    delta=Math.abs(p)<.02?' · <span class="delta">estável</span>':' · <span class="delta '+(good?'up':'down')+'">'+Math.round(Math.abs(p)*100)+'% '+(good?'melhor':'pior')+'</span>'}
-  return '<div class="panel">'+head(g)+'<b class="mono big">'+e.show(last)+'</b><small>'+e.what+' na última sessão</small>'+spark(v.slice(-20),e.low)+
-    '<small>'+v.length+' '+(v.length>1?'sessões':'sessão')+' · melhor '+e.show(best)+delta+'</small></div>'}).join('')}
-$('#hs-filter').innerHTML+=Object.keys(EXN).map(k=>'<option value="'+k+'">'+EXN[k]+'</option>').join('');
-$('#hs-filter').onchange=()=>renderHist();
-function renderHist(){renderEvo();const f=$('#hs-filter').value,rows=results.filter(r=>!f||r.ex===f).slice(-80).reverse();
-  $('#hs-table').innerHTML='<tr><th>Data</th><th>Exercício</th><th>Resultado</th></tr>'+(rows.length?rows.map(r=>'<tr><td class="mono">'+new Date(r.t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+'</td><td>'+EXN[r.ex]+'</td><td>'+summary(r)+'</td></tr>').join(''):'<tr><td colspan="3">'+(f&&results.length?'Nenhuma sessão deste exercício ainda.':'Nenhum resultado ainda. Cada exercício concluído entra aqui.')+'</td></tr>');
-  $('#hs-confirm').hidden=true;$('#hs-clear').hidden=!results.length}
-$('#hs-clear').onclick=()=>{$('#hs-confirm').hidden=false;$('#hs-clear').hidden=true};
-$('#plan-reset').onclick=()=>{$('#plan-reset').hidden=true;$('#plan-confirm').hidden=false};
-$('#plan-no').onclick=()=>{$('#plan-confirm').hidden=true;$('#plan-reset').hidden=false};
-$('#plan-yes').onclick=async()=>{try{await api('DELETE','/api/resultados');results=[]}catch(e){}fillSelects();renderDash()};
-$('#hs-no').onclick=renderHist;$('#hs-yes').onclick=async()=>{try{await api('DELETE','/api/resultados');results=[]}catch(e){}fillSelects();renderHist()};
-
-/* ---------- treinos: banco de palavras ----------
-   As palavras são distribuídas nos níveis pelo número de letras, calculado no código. */
-const TR_WORDS=('tio pão fui sob má mar céu sol luz voz paz rei boi mel sal pé fé nó pó chá réu rua lua dia mão cão avó avô ovo uva asa ave sua teu meu vez vir ler ver dar ser ter ir rio fim bem mal mas nem sim não tal gás mês pai mãe lar par som tom dom fio giz nós sul boa lei cor dor oca gol mil pia bar ar ano ato bom luar véu chão cru nu já lá cá até pôr sem com bis tia fez diz paz trem '+
-'vida arte caça casa mesa bola gato rato sapo pato leão lago mato vaso fogo água ouro gelo neve vela sino roda sala cama copo faca sopa bolo doce café tela rede nave vale onda pena sono sede fome medo amor tudo nada cedo hoje onde aqui alto novo belo feio frio azul roxo rosa voar dedo pele boca olho ilha flor lobo urso foca gema mapa nota voto jogo rumo fala luta cena foto pipa cubo rima tema base meta data hora soma real pulo dado fita saco saia bota luva laço mola raro lido pura seda tatu ninho vila pico cova '+
-'nuvem pedra livro tigre cobra praia noite tarde leite peixe ideia dente nariz ponto sabor salto lápis ruído cinza carta vento chuva campo terra festa plano verde preto claro forte fraco longe perto sorte risco ritmo troca folha porta prato fruta banco barco carro ponte morro serra nação poema texto frase verso letra mundo tempo corpo braço perna sonho piano dança canto filho filha amigo aluno honra calma ordem cesta globo linha papel tinta vidro metal ferro cobre prata areia trigo milho arroz carne manga limão museu hotel aviso prazo nível valor preço custo lucro venda garfo fogão forno bolsa régua lento calmo homem manhã saúde verão pudim '+
-'oferta nenhum cabelo violão feijão queijo banana igreja escola janela parede cidade estado viagem imagem música poesia teatro cinema jardim árvore flores animal cavalo coelho girafa macaco abelha inseto planta colher panela toalha tapete quarto sapato camisa casaco chapéu caneta número módulo método padrão região origem futuro quente rápido grande bonito alegre triste sereno gentil astuto doente famoso antigo barato aberto branco marrom outono semana sábado minuto pessoa mulher doença médico estudo jornal emoção oceano cometa batata tomate cebola alface salada pincel escada tomada '+
-'projeto cadeira ciência pássaro semente espelho cozinha relógio mochila tesoura sistema pequeno ligeiro moderno fechado amarelo laranja dourado inverno domingo segundo vizinho criança família amizade remédio valente caminho momento governo empresa mercado produto serviço leitura escrita palavra notícia revista memória atenção alegria coragem verdade mentira justiça direito cultura planeta estrela galáxia energia exemplo desenho pintura cantora garagem armário lâmpada corrida estrada avenida cidadão morango abacaxi cenoura pimenta sorvete formiga pinguim teclado solução saudade sentido estação castelo muralha fazenda máquina martelo lembrar '+
-'corajoso sabonete banheiro borracha vermelho hospital aventura trabalho conversa pergunta resposta capítulo história tristeza natureza floresta montanha conceito chuveiro torneira biscoito elefante golfinho cachorro mosquito papagaio cobertor telefone mensagem internet programa problema objetivo processo educação primeiro terceiro distante profundo silêncio caminhão barragem colheita pesquisa invenção parafuso desenhar escrever aprender esquecer imaginar observar perceber gratidão biologia girassol orquídea melancia mexerica advogado bombeiro pescador generoso poderoso luminoso saboroso perigoso universo '+
-'liberdade escultura orquestra bicicleta motorista chocolate tartaruga borboleta geladeira resultado aeroporto plantação cientista paciência esperança confiança segurança linguagem gramática geografia filosofia sociedade população habitante montanhas cachoeira relâmpago primavera madrugada crocodilo andorinha margarida framboesa tangerina caminhada exercício movimento distância navegação professor estudante arquiteto sapateiro fotógrafo cuidadoso diferente excelente agradável delicioso televisão atividade atmosfera vegetação península invisível admirável submarino '+
-'astronomia computador descoberta ferramenta felicidade matemática literatura comunidade tempestade entardecer dinossauro velocidade transporte enfermeira engenheiro cozinheiro jardineiro costureira silencioso misterioso importante biblioteca calendário dicionário fotografia informação observação imaginação habilidade astronauta telescópio personagem celebração travessura continente hemisfério equilíbrio gigantesco cristalino incansável pensamento sentimento tecnologia democracia engenharia reciclagem passageiro geográfico matemático estratégia hipopótamo '+
-'arqueologia carpinteiro inteligente confortável comunicação microscópio laboratório temperatura agricultura alimentação aniversário brincadeira cordilheira arquipélago maravilhoso honestidade curiosidade compreensão experiência organização preocupação travesseiro enciclopédia criatividade apresentação documentário transparente inesquecível conhecimento movimentação oportunidade eletricidade independente responsável arquitetura meteorologia fotossíntese sustentável entendimento investigação planejamento aprendizagem espetacular significado perspectiva astronômico consequência universidade departamento instrumento equipamento apartamento restaurante supermercado aeronáutica helicóptero caminhoneiro fotográfico rinoceronte ornitorrinco arqueológico consideração demonstração comunicativo simplesmente naturalmente '+
-'corajosamente tranquilidade solidariedade paleontologia extraordinário desenvolvimento acontecimento administração transformação relacionamento comportamento surpreendente possibilidade probabilidade bibliotecário cinematográfico responsabilidade características constitucional internacional contemporâneo revolucionário aproveitamento reconhecimento funcionamento entretenimento aperfeiçoamento principalmente especialmente absolutamente imediatamente definitivamente interpretação representação participação extraterrestre biodiversidade meteorológico microrganismo infraestrutura multiplicação circunferência paralelepípedo descobrimento questionamento aproximadamente independência personalidade originalidade sensibilidade espiritualidade'
-).split(/\s+/);
-
-const TR_PAIRS=['anos luz','olho azul','pé frio','céu azul','mar alto','sol forte','rio raso','pão doce','chá preto','café puro','boa noite','bom dia','dia útil','luz forte','voz baixa','mão leve','ar puro','mesa posta','casa nova','rua larga','gato preto','cão bravo','mel puro','sal grosso','ovo frito','lua cheia','lua nova','vento sul','noite fria','dia claro','vida boa','alma leve','sono leve','pele lisa','chão firme','nota alta','ponto final','sala cheia','cama macia','bolo quente','água fresca','água doce','fogo alto','ouro velho','vela acesa','roda gigante','ideia nova','flor rara','rosa branca','lobo mau','urso polar','peixe dourado','trem lento','mapa antigo','livro aberto','carta longa','vento frio','chuva fina','campo verde','terra firme','festa junina','plano novo','sorte grande','folha seca','porta aberta','prato fundo','fruta madura','banco vazio','barco veloz','carro novo','ponte velha','morro alto','texto curto','frase feita','mundo novo','tempo bom','corpo são','braço forte','sonho bom','piano velho','dança lenta','amigo fiel','papel branco','tinta fresca','vidro fino','areia branca','arroz doce','queijo fresco','limão verde','museu aberto','hotel antigo','escola pública','janela aberta','cadeira velha','parede branca','cidade grande','viagem longa','imagem nítida','música alta','teatro lotado','cinema mudo','jardim florido','árvore alta','cavalo branco','coelho branco','abelha rainha','planta nova','panela quente','toalha limpa','sapato novo','camisa listrada','casaco grosso','chapéu preto','relógio parado','caneta azul','número par','número ímpar','futuro próximo','cozinha ampla','criança feliz','família unida','amizade sincera','remédio amargo','caminho certo','momento único','mercado livre','trabalho duro','leitura rápida','palavra certa','notícia boa','revista nova','história antiga','memória curta','alegria pura','coragem rara','verdade dura','estrela cadente','energia solar','desenho animado','pintura antiga','escada rolante','estrada longa','morango maduro','sorvete gelado','chocolate quente','elefante cinza','tartaruga marinha','golfinho rosa','borboleta azul','cachorro manso','papagaio falante','telefone fixo','mensagem curta','problema sério','solução simples','silêncio total','saudade imensa','castelo antigo','fazenda grande','máquina nova','primavera florida','madrugada fria','exercício diário','movimento lento','professor dedicado','estudante atento','biblioteca pública','calendário escolar','dicionário grosso','fotografia antiga','universo infinito','temperatura alta','brincadeira boa','continente gelado','pensamento livre','sentimento profundo','conhecimento geral','oportunidade única','tecnologia nova','apartamento novo','restaurante cheio','supermercado aberto','montanha nevada','floresta densa','oceano calmo','planeta vermelho','natureza viva','cultura popular','justiça social','liberdade total','governo federal','ciência exata','poesia moderna','arte moderna','luz solar','mau humor','bom humor','pão fresco','vinho tinto','vinho branco','suco natural','copo cheio','boca seca','nariz frio','dente forte','pele morena','olho vivo','mão aberta','pé direito','voz rouca','rei justo','boi manso','mar calmo','céu limpo','sol nascente','rio doce','chá verde','suco gelado','fim de ano','pé de vento','dia santo','casa velha','rua escura','sal fino','mel claro','gol de placa','tio rico','avó querida','asa quebrada','ave rara','uva roxa','ovo cozido','lar doce','som alto','tom grave','fio dental','giz branco','cor viva','dor aguda','bar lotado','ano novo','gelo seco','neve fofa','sino de bronze','sopa quente','doce de leite','onda grande','rede social','nave espacial','lago azul','mato alto','vaso chinês','urso branco','foca filhote','pipa colorida','cubo mágico','base sólida','meta clara','hora certa','luva grossa','bota nova','saia longa','nuvem branca','pedra lisa','tigre feroz','cobra cega','praia deserta','noite estrelada','tarde quente','leite quente','dente de leite','nariz empinado','salto alto','lápis de cor','campo aberto','festa surpresa','risco calculado','ritmo lento','prato raso','banco de praça','carro antigo','serra gelada','poema curto','verso livre','letra bonita','corpo leve','perna longa','filho mais velho','aluno novo','ordem alfabética','globo terrestre','linha reta','metal pesado','ferro velho','prata pura','trigo maduro','milho verde','carne assada','manga madura','preço justo','custo alto','fogão a lenha','forno quente','bolsa nova','régua torta','homem forte','manhã fria','verão quente'];
-/* ---------- treinos: módulos, tabela, metrônomo e cronômetro ---------- */
-const TR_MODS=[
-  {n:1,name:'Palavras',desc:'Palavras soltas, das curtas às longas.',levels:10,cols:'5 ou 4 colunas'},
-  {n:2,name:'Palavras e números',desc:'Palavras misturadas a números de 1 a 4 dígitos.',levels:5,cols:'4 colunas'},
-  {n:3,name:'Números',desc:'Só números, de 2 a 4 dígitos.',levels:5,cols:'4 colunas'},
-  {n:4,name:'Duplas de palavras',desc:'Pares de palavras lidos como uma unidade.',levels:10,cols:'2 colunas'}];
-const TR_ROWS=20;
-const trLen=w=>[...w].length;
-const TR_W=[...new Set(TR_WORDS.filter(Boolean))];
-const trByLen=(a,b)=>TR_W.filter(w=>trLen(w)>=a&&trLen(w)<=b);
-// módulo 1: um nível por faixa de tamanho; níveis 1 a 5 com 5 colunas, 6 a 10 com 4
-const TR_M1=[[1,3],[4,4],[5,5],[6,6],[7,7],[8,8],[9,9],[10,10],[11,12],[13,99]].map(r=>trByLen(r[0],r[1]));
-const TR_SM=trByLen(1,4),TR_MD=trByLen(5,7),TR_LG=trByLen(8,12);
-// módulo 4: duplas ordenadas pelo tamanho e divididas em 10 faixas
-const TR_P=(()=>{const p=[...new Set(TR_PAIRS)].filter(x=>x.split(' ').length===2).sort((a,b)=>trLen(a)-trLen(b));
-  return Array.from({length:10},(_,i)=>p.slice(Math.floor(i*p.length/10),Math.floor((i+1)*p.length/10)))})();
-// sorteio sem repetição até esgotar o conjunto
-function trBag(pool){let b=[];return()=>{if(!b.length)b=shuffle(pool);return b.pop()}}
-const trWords=(...pools)=>{const bags=pools.map(trBag);return()=>bags[rand(bags.length)]()};
-const trNum=d=>String(d===1?1+rand(9):10**(d-1)+rand(9*10**(d-1)));
-const trNums=ds=>()=>trNum(ds[rand(ds.length)]);
-function trSpec(mod,lvl){
-  if(mod===1){const w=trWords(TR_M1[lvl-1]),c=lvl<=5?5:4;return{cols:c,row:()=>Array.from({length:c},()=>w())}}
-  if(mod===2){const L=[[[TR_SM],[2]],[[TR_MD],[3]],[[TR_MD],[4]],[[TR_MD,TR_LG],[1,2,3,4]],[[TR_LG],[4]]][lvl-1];
-    const w=trWords(...L[0]),n=trNums(L[1]);return{cols:4,row:()=>shuffle([w(),w(),n(),n()])}}
-  if(mod===3){const n=trNums([[2],[3],[4],[2,3],[2,3,4]][lvl-1]);return{cols:4,row:()=>[n(),n(),n(),n()]}}
-  const p=trWords(TR_P[lvl-1]);return{cols:2,row:()=>[p(),p()]}}
-
-const TR={mod:0,lvl:1,cols:5,rows:[],run:false,t0:0,acc:0,tick:null};
-const MT={ctx:null,on:false,next:0,int:null};
-const trBpm=()=>+$('#tr-bpm').value||150;
-function trSetBpm(v){v=Math.round(Math.min(1000,Math.max(20,+v||150)));$('#tr-bpm').value=v;$('#tr-bpm-r').value=v;store.set('tr_bpm',v)}
-const clock=ms=>{const s=ms/1000,m=Math.floor(s/60);return m+':'+String(Math.floor(s%60)).padStart(2,'0')+'.'+Math.floor(s*10%10)};
-const TR_HINT='Atalhos: Espaço inicia ou pausa o cronômetro · M liga ou desliga o metrônomo · ↑ ↓ mudam 10 bpm.';
-function trMsg(t){$('#tr-msg').textContent=t||TR_HINT}
-
-// metrônomo: cliques agendados no relógio de áudio, precisos mesmo a 1000 bpm
-function mtClick(t){const c=MT.ctx,o=c.createOscillator(),g=c.createGain();o.type='square';o.frequency.value=1200;
-  g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.2,t+0.001);g.gain.exponentialRampToValueAtTime(0.0001,t+0.025);
-  o.connect(g);g.connect(c.destination);o.start(t);o.stop(t+0.03);
-  setTimeout(()=>{const b=$('#tr-beat');b.classList.add('on');setTimeout(()=>b.classList.remove('on'),Math.min(90,24000/trBpm()))},Math.max(0,(t-c.currentTime)*1000))}
-function mtSched(){const now=MT.ctx.currentTime;if(MT.next<now-0.05)MT.next=now+0.02; // aba ficou em segundo plano
-  while(MT.next<now+0.12){mtClick(MT.next);MT.next+=60/trBpm()}}
-function mtStart(){if(MT.on)return;
-  try{MT.ctx=MT.ctx||new (window.AudioContext||window.webkitAudioContext)();MT.ctx.resume()}catch(e){trMsg('Este navegador não consegue tocar o metrônomo.');return}
-  MT.on=true;MT.next=MT.ctx.currentTime+0.05;mtSched();MT.int=setInterval(mtSched,25);trUi()}
-function mtStop(){clearInterval(MT.int);MT.on=false;if($('#tr-metro'))trUi()}
-
-// cronômetro: ao iniciar, liga também o metrônomo se ele estiver parado
-const trElapsed=()=>TR.acc+(TR.run?performance.now()-TR.t0:0);
-function tmShow(){$('#tr-time').textContent=clock(trElapsed())}
-function tmToggle(){
-  if(TR.run){TR.acc+=performance.now()-TR.t0;TR.run=false;clearInterval(TR.tick)}
-  else{TR.run=true;TR.t0=performance.now();TR.tick=setInterval(tmShow,100);if(!MT.on)mtStart();trMsg()}
-  tmShow();trUi()}
-// encerra cronômetro e metrônomo e salva no histórico (a partir de 1 segundo)
-function trFinish(){const ms=trElapsed();clearInterval(TR.tick);TR.run=false;TR.acc=0;mtStop();tmShow();
-  if(ms>=1000){const r={mod:TR.mod,lvl:TR.lvl,time:+(ms/1000).toFixed(1),bpm:trBpm()};logResult('treino',r);
-    trMsg('Treino salvo no histórico: '+clock(ms)+' a '+r.bpm+' bpm · Módulo '+r.mod+', nível '+r.lvl+'.')}
-  trUi()}
-function trUi(){$('#tr-metro').textContent=MT.on?'■ Parar metrônomo':'▶ Metrônomo';$('#tr-metro').classList.toggle('on',MT.on);
-  $('#tr-timer').textContent=TR.run?'❚❚ Pausar':TR.acc?'▶ Continuar':'▶ Iniciar';
-  $('#tr-end').disabled=!(TR.run||TR.acc||MT.on)}
-
-// tabela de 20 linhas ajustada para caber inteira na tela
-let trCanvas;
-function trFit(){const g=$('#tr-grid');if(cur!=='treino'||$('#tr-run').hidden||!TR.rows.length)return;
-  trCanvas=trCanvas||document.createElement('canvas').getContext('2d');trCanvas.font='500 100px '+getComputedStyle(g).fontFamily;
-  let em=0;TR.rows.forEach(r=>r.forEach(t=>{em=Math.max(em,trCanvas.measureText(t).width/100)}));
-  const fsW=(g.clientWidth/TR.cols)/(em+1.4);
-  const fsH=(innerHeight-(g.getBoundingClientRect().top+scrollY)-18)/TR_ROWS/1.5;
-  g.style.fontSize=Math.max(11,Math.min(fsW,fsH,34)).toFixed(1)+'px'}
-function trGen(){const sp=trSpec(TR.mod,TR.lvl);TR.cols=sp.cols;TR.rows=Array.from({length:TR_ROWS},sp.row);
-  const g=$('#tr-grid');g.style.gridTemplateColumns='repeat('+sp.cols+',minmax(0,1fr))';
-  g.innerHTML=TR.rows.map((r,i)=>r.map((t,j)=>'<span class="'+(i%2?'alt':'')+(j===sp.cols-1?' last':'')+'">'+esc(t)+'</span>').join('')).join('');
-  trFit()}
-function trLevel(l){if(trElapsed()>=1000)trFinish();TR.lvl=l;const s=store.get('tr_lvl',{});s[TR.mod]=l;store.set('tr_lvl',s);
-  $$('#tr-levels button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.l===l)));trGen()}
-function trOpen(mod){const M=TR_MODS[mod-1];TR.mod=mod;$('#tr-pick').hidden=true;$('#tr-run').hidden=false;
-  $('#tr-title').textContent='Módulo '+mod+' · '+M.name;
-  $('#tr-levels').innerHTML='<span>Nível</span>'+Array.from({length:M.levels},(_,i)=>'<button type="button" data-l="'+(i+1)+'" aria-pressed="false">'+(i+1)+'</button>').join('');
-  window.scrollTo(0,0);trMsg();trUi();trLevel(Math.min(store.get('tr_lvl',{})[mod]||1,M.levels));
-  if(!store.get('tr_help',false)){store.set('tr_help',true);trHelp()}} // primeira vez: mostra como treinar
-function trHelp(){const d=$('#tr-help');if(!d.open)d.showModal()}
-$$('[data-tr-help]').forEach(b=>b.onclick=trHelp);
-$('#tr-help').onclick=e=>{if(e.target===e.currentTarget)e.currentTarget.close()}; // clique fora fecha
-// sair do módulo ou da aba: salva o que estava rodando
-function trLeave(){if(trElapsed()>=1000)trFinish();else{clearInterval(TR.tick);TR.run=false;TR.acc=0;mtStop()}}
-function trPick(){trLeave();$('#tr-run').hidden=true;$('#tr-pick').hidden=false;
-  $('#tr-mods').innerHTML=TR_MODS.map(M=>{const rs=results.filter(r=>r.ex==='treino'&&r.mod===M.n),tot=rs.reduce((s,r)=>s+r.time,0);
-    return '<button type="button" class="tr-mod" data-m="'+M.n+'"><span class="n">Módulo '+M.n+'</span><b>'+M.name+'</b><small>'+M.desc+'</small>'+
-      '<span class="tags"><span>'+M.levels+' níveis</span><span>'+M.cols+'</span>'+(rs.length?'<span>'+rs.length+' '+(rs.length>1?'sessões':'sessão')+' · '+Math.round(tot/60)+' min</span>':'')+'</span></button>'}).join('')}
-$('#tr-mods').onclick=e=>{const b=e.target.closest('.tr-mod');if(b)trOpen(+b.dataset.m)};
-$('#tr-levels').onclick=e=>{const b=e.target.closest('button');if(b)trLevel(+b.dataset.l)};
-$('#tr-back').onclick=trPick;
-$('#tr-new').onclick=()=>{if(trElapsed()>=1000)trFinish();trGen()};
-$('#tr-metro').onclick=()=>MT.on?mtStop():mtStart();
-$('#tr-timer').onclick=tmToggle;
-$('#tr-end').onclick=trFinish;
-$('#tr-bpm-r').oninput=e=>trSetBpm(e.target.value);
-$('#tr-bpm').onchange=e=>trSetBpm(e.target.value);
-$('#tr-minus').onclick=()=>trSetBpm(trBpm()-10);
-$('#tr-plus').onclick=()=>trSetBpm(trBpm()+10);
-trSetBpm(store.get('tr_bpm',150));
-if(document.fonts)document.fonts.ready.then(trFit);
-
-/* ---------- controles, rotas, teclado ---------- */
-function bindRange(id){const r=$('#'+id),o=$('#'+id+'-o');const f=()=>o.textContent=r.value+' ppm';r.oninput=f;f()}
-function applyTargets(){const b=baseline();if(!b)return;$('#gd-ppm').value=b.guia;$('#rs-ppm').value=b.rsvp;bindRange('gd-ppm');bindRange('rs-ppm')}
-const VIEWS=['inicio','fundamentos','teste','guia','rsvp','schulte','flash','periferia','busca','treino','biblioteca','historico'];let cur='inicio';
-function route(){let h=location.hash.slice(1);if(!VIEWS.includes(h))h='inicio';cur=h;
-  gdStop();rsStop();scStop();flStop();pfStop();bsStop();trLeave();
-  VIEWS.forEach(v=>$('#v-'+v).hidden=v!==h);
-  $$('#nav a,#home').forEach(a=>a.getAttribute('href')==='#'+h||(a.id==='home'&&h==='fundamentos')?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
-  if(h==='inicio')renderDash();if(h==='historico')renderHist();if(h==='teste'){fillSelects();if(pendingTest){$('#ts-text').value=pendingTest;pendingTest=null}tsReset();$('#ts-result').hidden=true}
-  if(h==='guia')gdLoad();if(h==='rsvp')rsLoad();if(h==='schulte')scReady();if(h==='busca')bsReady();if(h==='treino')trPick();if(h==='biblioteca'){LB.del=null;renderLib()}
-  window.scrollTo(0,0)}
-document.addEventListener('keydown',e=>{if(/INPUT|TEXTAREA|SELECT|BUTTON|A/.test(e.target.tagName))return;
-  if(e.code==='Space'&&(cur==='rsvp'||cur==='guia')){e.preventDefault();cur==='rsvp'?rsToggle():gdToggle()}
-  if(cur==='rsvp'&&(e.code==='ArrowUp'||e.code==='ArrowDown')){e.preventDefault();const r=$('#rs-ppm');r.value=+r.value+(e.code==='ArrowUp'?10:-10);r.oninput()}
-  if(cur==='periferia'){if(e.code==='ArrowLeft')pfAnswer(true);if(e.code==='ArrowRight')pfAnswer(false)}
-  if(cur==='treino'&&!$('#tr-run').hidden){if(e.code==='Space'){e.preventDefault();tmToggle()}if(e.code==='KeyM')MT.on?mtStop():mtStart();
-    if(e.code==='ArrowUp'||e.code==='ArrowDown'){e.preventDefault();trSetBpm(trBpm()+(e.code==='ArrowUp'?10:-10))}}});
-let rz;window.addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>{if(cur==='inicio')renderChart(results.filter(r=>r.ex==='teste'));trFit()},150)});
-window.addEventListener('hashchange',()=>{route();checkAuth().then(ok=>{if(!ok)logout('Sessão expirada. Entre de novo.')}).catch(()=>{})});
-const IC_SUN='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
-      IC_MOON='<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
-function setTheme(t){document.documentElement.dataset.theme=t;try{localStorage.setItem('sacada_theme',t)}catch(e){}
-  const b=$('#theme'),l=t==='dark'?'Usar tema claro':'Usar tema escuro';b.innerHTML=t==='dark'?IC_SUN:IC_MOON;b.title=l;b.setAttribute('aria-label',l)}
-$('#theme').onclick=()=>setTheme(document.documentElement.dataset.theme==='dark'?'light':'dark');
-setTheme(document.documentElement.dataset.theme||'light');
-async function start(){$('#boot-err').hidden=true;
-  try{[AI,results]=await Promise.all([api('GET','/api/status'),api('GET','/api/resultados')]);await loadTexts()}
-  catch(e){if(e.auth)return;const b=$('#boot-err');b.textContent='O servidor não respondeu. Inicie-o com "npm start" na pasta do projeto e recarregue a página.';b.hidden=false}
-  document.body.classList.remove('locked');
-  fillSelects();bindRange('gd-ppm');bindRange('rs-ppm');applyTargets();route()}
-$('#lg-form').onsubmit=async e=>{e.preventDefault();const btn=$('#lg-btn'),msg=$('#lg-msg');btn.disabled=true;msg.textContent='';
-  try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({senha:$('#lg-pass').value})});
-    const d=await r.json().catch(()=>({}));
-    if(!r.ok){msg.textContent=d.error||'Erro '+r.status+' no servidor.';$('#lg-pass').select();return}
-    AUTH.set(d.token||'');$('#lg-pass').value='';await start()}
-  catch(err){msg.textContent='O servidor não respondeu.'}
-  finally{btn.disabled=false}};
-$('#logout').onclick=()=>logout('');
-(async function boot(){
-  let ok=false;try{ok=await checkAuth()}catch(e){document.body.classList.remove('locked');ok=true}
-  if(ok)start();else logout(AUTH.get()?'Sessão expirada. Entre de novo.':'')})();
-</script>
 </body>
 </html>
