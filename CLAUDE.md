@@ -34,4 +34,4 @@ Config comes from `.env` (see `.env.example`): `OPENROUTER_API_KEY`, `OPENROUTER
 
 ### API
 
-`GET /api/health` · `GET /api/auth` · `POST /api/login` · `GET /api/me` · `PATCH /api/me/prefs` · `POST /api/me/password` · `GET /api/status` · `GET|POST /api/textos` · `DELETE /api/textos/:id` · `POST /api/textos/gerar` · `POST /api/textos/:id/questionario` · `GET|POST|DELETE /api/resultados` · Admin only: `GET|POST /api/admin/users` · `PATCH|DELETE /api/admin/users/:id`. Text limits: 80–6000 words, request body 1 MB.
+`GET /api/health` · `GET /api/auth` · `POST /api/login` · `GET /api/me` · `PATCH /api/me/prefs` · `POST /api/me/password` · `GET /api/status` · `GET|POST /api/textos` · `DELETE /api/textos/:id` · `POST /api/textos/gerar` · `POST /api/textos/:id/questionario` · `GET|POST|DELETE /api/resultados` · Admin only: `GET|POST /api/admin/users` · `GET /api/admin/users/:id/stats` · `PATCH|DELETE /api/admin/users/:id`. Text limits: 80–6000 words, request body 1 MB.

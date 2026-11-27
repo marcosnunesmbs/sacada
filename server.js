@@ -543,6 +543,52 @@ async function api(req, res, url) {
     }
   }
 
+  const mus = p.match(/^\/api\/admin\/users\/(\d+)\/stats$/);
+  if (mus && m === 'GET') {
+    requireAdmin(user);
+    const targetId = Number(mus[1]);
+    const target = await getAdminUserById(targetId);
+    if (!target) throw httpErr(404, 'Usuário não encontrado.');
+
+    const [resRows] = await DB.pool.query(
+      'SELECT ex, t, payload FROM results WHERE user_id = ? ORDER BY t ASC, id ASC',
+      [targetId]
+    );
+    const userResults = resRows.map(r => ({ ...(parseJsonCol(r.payload) || {}), ex: r.ex, t: Number(r.t) }));
+
+    const [ownedRows] = await DB.pool.query(
+      'SELECT id, title, body, qs, source, meta, model, created_at FROM texts WHERE user_id = ? ORDER BY created_at DESC, id DESC',
+      [targetId]
+    );
+    const userTexts = ownedRows.map(r => {
+      const qs = parseJsonCol(r.qs);
+      return {
+        id: r.id,
+        title: r.title,
+        source: r.source,
+        meta: parseJsonCol(r.meta),
+        model: r.model || undefined,
+        words: countWords(r.body),
+        quizCount: Array.isArray(qs) ? qs.length : 0,
+        createdAt: Number(r.created_at)
+      };
+    });
+
+    const [titleRows] = await DB.pool.query(
+      'SELECT id, title FROM texts WHERE is_seed = 1 OR user_id = ?',
+      [targetId]
+    );
+    const textTitles = {};
+    for (const r of titleRows) textTitles[r.id] = r.title;
+
+    return send(res, 200, {
+      user: target,
+      results: userResults,
+      texts: userTexts,
+      textTitles
+    });
+  }
+
   const mu = p.match(/^\/api\/admin\/users\/(\d+)$/);
   if (mu) {
     requireAdmin(user);

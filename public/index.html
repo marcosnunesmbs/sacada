@@ -216,7 +216,7 @@
             <h2>Evolução nos testes</h2>
             <div class="panel">
               <div class="chart-wrap">
-                <div id="chart"></div>
+                <div id="chart" class="chart-box"></div>
                 <div class="chart-tip" id="chart-tip" hidden></div>
               </div>
             </div>
@@ -917,6 +917,87 @@
       <button class="btn primary" id="ue-submit" type="submit">Salvar alterações</button>
     </div>
   </form>
+</dialog>
+
+<!-- MODAL ESTATÍSTICAS DO USUÁRIO -->
+<dialog class="modal modal-wide" id="usr-stats" aria-labelledby="ust-title">
+  <form method="dialog" class="modal-h">
+    <div class="ust-head-txt">
+      <div class="ust-title-row">
+        <h2 id="ust-title">Estatísticas do usuário</h2>
+        <span class="ust-badges" id="ust-badges"></span>
+      </div>
+      <p class="note" id="ust-meta"></p>
+    </div>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+
+  <div class="modal-b ust-body">
+    <p class="note ust-state" id="ust-loading" hidden><span class="spin" aria-hidden="true"></span> Carregando estatísticas...</p>
+    <p class="fb no" id="ust-err" role="alert" hidden></p>
+
+    <div id="ust-content" hidden>
+      <div class="ust-top-bar">
+        <div class="seg-tabs" id="ust-tabs" role="tablist" aria-label="Seções de estatísticas">
+          <button type="button" role="tab" data-utab="resumo" aria-selected="true">Resumo</button>
+          <button type="button" role="tab" data-utab="resultados" aria-selected="false" id="ust-tab-res">Resultados</button>
+          <button type="button" role="tab" data-utab="textos" aria-selected="false" id="ust-tab-txt">Textos</button>
+        </div>
+        <span class="note mono" id="ust-plan"></span>
+      </div>
+
+      <!-- ABA RESUMO -->
+      <div class="ust-pane" id="ust-pane-resumo">
+        <div class="stats" id="ust-kpis-read"></div>
+        <div class="stats" id="ust-kpis-use"></div>
+
+        <div class="ust-sec">
+          <h3>Evolução nos testes</h3>
+          <div class="panel">
+            <div class="chart-wrap">
+              <div id="ust-chart" class="chart-box"></div>
+              <div class="chart-tip" id="ust-chart-tip" hidden></div>
+            </div>
+          </div>
+          <div class="legend"><span><i></i>velocidade (ppm)</span><span><i class="e"></i>velocidade efetiva</span><span><i class="m"></i>tendência (média dos últimos 3)</span></div>
+        </div>
+
+        <div class="ust-sec">
+          <h3>Uso por exercício</h3>
+          <div class="tablewrap"><table id="ust-usage"></table></div>
+          <p class="note" id="ust-unused" hidden></p>
+        </div>
+
+        <div class="ust-sec" id="ust-evo-sec" hidden>
+          <h3>Evolução por exercício</h3>
+          <div class="evo" id="ust-evo"></div>
+        </div>
+      </div>
+
+      <!-- ABA RESULTADOS -->
+      <div class="ust-pane" id="ust-pane-resultados" hidden>
+        <div class="row hs-head">
+          <div class="row"><h3>Sessões registradas</h3><span class="prog-pill" id="ust-res-count"></span></div>
+          <label class="ctl">Exercício<select id="ust-filter"><option value="">Todos</option></select></label>
+        </div>
+        <div class="tablewrap"><table id="ust-res-table"></table></div>
+      </div>
+
+      <!-- ABA TEXTOS -->
+      <div class="ust-pane" id="ust-pane-textos" hidden>
+        <div class="row hs-head">
+          <h3>Textos próprios do usuário</h3>
+          <span class="note mono" id="ust-texts-meta"></span>
+        </div>
+        <div class="tablewrap"><table id="ust-texts-table"></table></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-f">
+    <button class="btn" id="ust-edit-btn" type="button">Editar usuário</button>
+    <button class="btn primary" id="ust-close" type="button">Fechar</button>
+  </div>
 </dialog>
 
 <!-- MODAL ALTERAR PRÓPRIA SENHA -->

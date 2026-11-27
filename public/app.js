@@ -25,6 +25,9 @@ let USER = null;
 let USERS_LIST = [];
 let USR_DEL = null;
 let USR_BUSY = false;
+let UST_DATA = null;
+let UST_REQ = 0;
+let UST_TAB = 'resumo';
 let hydratingPrefs = false;
 let prefsPatch = {};
 let prefsTimer = null;
@@ -173,12 +176,14 @@ function logout(msg) {
   TEXTS = [];
   USERS_LIST = [];
   USR_DEL = null;
+  UST_DATA = null;
+  UST_REQ++;
   document.body.classList.add('locked');
   $('#sb-user').hidden = true;
   $('#nav-users').hidden = true;
   $('#lg-shared-wrap').hidden = true;
   $('#la-shared-wrap').hidden = true;
-  ['#usr-edit', '#pw-modal', '#lb-preview', '#tr-help'].forEach(sel => {
+  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help'].forEach(sel => {
     try { const d = $(sel); if (d && d.open) d.close(); } catch (e) {}
   });
   stopAllExercises();
@@ -523,17 +528,26 @@ function paragraphs(body, box, spans, n, groups) {
 }
 
 /* ---------- plano, dashboard e gráficos ---------- */
-function baseline() {
-  const t = results.filter(r => r.ex === 'teste');
+function computeBaseline(list) {
+  const t = list.filter(r => r.ex === 'teste');
   if (!t.length) return null;
   const last = t[t.length - 1];
   const week = Math.min(3, Math.floor((Date.now() - t[0].t) / 6048e5));
   const r10 = n => Math.round(n / 10) * 10;
   return {
-    last, week,
+    last, first: t[0], week,
     guia: r10(last.ppm * [1.15, 1.25, 1.35, 1.45][week]),
     rsvp: r10(last.ppm * [1.3, 1.45, 1.6, 1.75][week])
   };
+}
+function baseline() { return computeBaseline(results); }
+
+function computeStreak(list) {
+  const days = new Set(list.map(r => dayKey(r.t)));
+  let s = 0, d = new Date();
+  if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
+  while (days.has(dayKey(d))) { s++; d.setDate(d.getDate() - 1); }
+  return { streak: s, activeDays: days.size };
 }
 
 function buildSteps(b, tests) {
@@ -557,12 +571,21 @@ function nextStepInfo(excludeEx) {
   return steps.find(x => !done.has(x[0]) && x[0] !== excludeEx) || null;
 }
 
-function setDeltaBadge(el, curVal, prevVal, unit) {
-  if (curVal == null || prevVal == null || prevVal === 0) { el.hidden = true; return; }
+function deltaInfo(curVal, prevVal, unit) {
+  if (curVal == null || prevVal == null || prevVal === 0) return null;
   const diff = Math.round(curVal - prevVal);
-  if (diff === 0) { el.hidden = true; return; }
-  el.textContent = (diff > 0 ? '+' : '') + fmt(diff) + (unit ? ' ' + unit : '');
-  el.className = 'stat-delta ' + (diff > 0 ? 'up' : 'down');
+  if (diff === 0) return null;
+  return {
+    text: (diff > 0 ? '+' : '') + fmt(diff) + (unit ? ' ' + unit : ''),
+    cls: diff > 0 ? 'up' : 'down'
+  };
+}
+
+function setDeltaBadge(el, curVal, prevVal, unit) {
+  const d = deltaInfo(curVal, prevVal, unit);
+  if (!d) { el.hidden = true; return; }
+  el.textContent = d.text;
+  el.className = 'stat-delta ' + d.cls;
   el.hidden = false;
 }
 
@@ -579,11 +602,7 @@ function renderDash() {
   setDeltaBadge($('#st-ppm-d'), b ? b.last.ppm : null, prev ? prev.ppm : null, '');
   setDeltaBadge($('#st-ef-d'), curEf, prevEf, '');
 
-  const days = new Set(results.map(r => dayKey(r.t)));
-  let s = 0, d = new Date();
-  if (!days.has(dayKey(d))) d.setDate(d.getDate() - 1);
-  while (days.has(dayKey(d))) { s++; d.setDate(d.getDate() - 1); }
-  $('#st-streak').textContent = s;
+  $('#st-streak').textContent = computeStreak(results).streak;
 
   $('#dash-empty').hidden = tests.length > 0;
   $('#dash-sub').textContent = b
@@ -639,9 +658,10 @@ function renderDash() {
   renderChart(tests);
 }
 
-function renderChart(tests) {
-  const el = $('#chart');
-  const tip = $('#chart-tip');
+function renderTestChart(el, tip, tests, opts) {
+  const o = opts || {};
+  const gradId = o.gradId || 'ef-grad';
+  const emptyText = o.emptyText || 'Seu primeiro teste aparece aqui';
   tip.hidden = true;
   const W = Math.max(280, el.clientWidth || 560), H = 230, L = 40, R = 44, T = 14, B = 26;
   const maxV = Math.max(400, ...tests.map(t => t.ppm));
@@ -650,7 +670,7 @@ function renderChart(tests) {
   const x = i => tests.length < 2 ? L + (W - L - R) / 2 : L + (W - L - R) * i / (tests.length - 1);
 
   let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Evolução da velocidade de leitura nos testes">';
-  s += '<defs><linearGradient id="ef-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--good)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--good)" stop-opacity="0"/></linearGradient></defs>';
+  s += '<defs><linearGradient id="' + gradId + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="var(--good)" stop-opacity="0.18"/><stop offset="100%" stop-color="var(--good)" stop-opacity="0"/></linearGradient></defs>';
   s += '<rect x="' + L + '" y="' + y(300) + '" width="' + (W - L - R) + '" height="' + (y(200) - y(300)) + '" fill="var(--band)"/>';
   for (let v = 0; v <= yMax; v += 100) {
     s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--line)" stroke-width="1"/>';
@@ -659,13 +679,13 @@ function renderChart(tests) {
   s += '<text x="' + (L + 8) + '" y="' + (y(300) + 15) + '" fill="var(--muted)" style="font:11.5px var(--ui)">faixa típica de adulto, 200 a 300 ppm</text>';
 
   if (!tests.length) {
-    s += '<text x="' + (L + (W - L - R) / 2) + '" y="' + (y(100) + 4) + '" text-anchor="middle" fill="var(--ink)" style="font:600 14px var(--ui)">Seu primeiro teste aparece aqui</text>';
+    s += '<text x="' + (L + (W - L - R) / 2) + '" y="' + (y(100) + 4) + '" text-anchor="middle" fill="var(--ink)" style="font:600 14px var(--ui)">' + esc(emptyText) + '</text>';
   } else {
     const efPts = tests.map((t, i) => t.comp != null ? [x(i), y(t.ppm * t.comp)] : null).filter(Boolean);
     if (efPts.length > 1) {
       const baseY = y(0).toFixed(1);
       const areaD = 'M' + efPts[0][0].toFixed(1) + ' ' + baseY + ' L' + efPts.map(p => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' L') + ' L' + efPts[efPts.length - 1][0].toFixed(1) + ' ' + baseY + ' Z';
-      s += '<path d="' + areaD + '" fill="url(#ef-grad)"/>';
+      s += '<path d="' + areaD + '" fill="url(#' + gradId + ')"/>';
     }
 
     const line = (f, st) => {
@@ -711,10 +731,10 @@ function renderChart(tests) {
       const idx = +hit.dataset.idx;
       const t = tests[idx];
       if (!t) return;
-      const tx = TEXTS.find(item => item.id === t.text);
+      const title = (o.textTitles && o.textTitles[t.text]) || ((TEXTS.find(item => item.id === t.text) || {}).title) || 'Texto';
       const dt = new Date(t.t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
       const ef = t.comp != null ? ' · ' + Math.round(t.comp * 100) + '% · ' + fmt(t.ppm * t.comp) + ' ef.' : '';
-      tip.innerHTML = '<b>' + esc(tx ? tx.title : 'Texto') + '</b><span>' + dt + ' · ' + fmt(t.ppm) + ' ppm' + ef + '</span>';
+      tip.innerHTML = '<b>' + esc(title) + '</b><span>' + dt + ' · ' + fmt(t.ppm) + ' ppm' + ef + '</span>';
       const rect = svg.getBoundingClientRect();
       const wrapW = el.clientWidth || rect.width;
       const px = (+hit.dataset.cx / W) * rect.width;
@@ -731,6 +751,10 @@ function renderChart(tests) {
       hit.addEventListener('blur', hideTip);
     });
   }
+}
+
+function renderChart(tests) {
+  renderTestChart($('#chart'), $('#chart-tip'), tests, { gradId: 'ef-grad' });
 }
 
 /* ---------- teste ---------- */
@@ -1858,11 +1882,20 @@ function spark(v, low) {
   return '<svg class="spark" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true"><polygon points="' + area + '" fill="var(--accent-soft)"/><polyline points="' + pts.join(' ') + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>';
 }
 
-function renderEvo() {
-  $('#hs-evo').innerHTML = EVO.map(e => {
-    let rs = results.filter(r => r.ex === e.ex && Number.isFinite(e.val(r)));
-    const head = g => '<div class="evo-h"><h3><a href="#' + e.ex + '">' + EXN[e.ex] + '</a></h3>' + (g ? '<small>' + esc(g) + '</small>' : '') + '</div>';
-    if (!rs.length) return '<div class="panel">' + head('') + '<p>Nenhuma sessão concluída ainda.</p></div>';
+function renderEvoCards(el, list, opts) {
+  const o = Object.assign({ linkHeaders: true, hideEmpty: false }, opts);
+  let count = 0;
+  el.innerHTML = EVO.map(e => {
+    let rs = list.filter(r => r.ex === e.ex && Number.isFinite(e.val(r)));
+    if (!rs.length && o.hideEmpty) return '';
+    const titleHtml = o.linkHeaders
+      ? '<a href="#' + e.ex + '">' + EXN[e.ex] + '</a>'
+      : esc(EXN[e.ex]);
+    const head = g => '<div class="evo-h"><h3>' + titleHtml + '</h3>' + (g ? '<small>' + esc(g) + '</small>' : '') + '</div>';
+    if (!rs.length) {
+      count++;
+      return '<div class="panel">' + head('') + '<p>Nenhuma sessão concluída ainda.</p></div>';
+    }
     const g = e.group ? e.group(rs[rs.length - 1]) : '';
     if (e.group) rs = rs.filter(r => e.group(r) === g);
     const v = rs.map(e.val), last = v[v.length - 1], best = e.low ? Math.min(...v) : Math.max(...v);
@@ -1875,10 +1908,16 @@ function renderEvo() {
         ? ' · <span class="delta">estável</span>'
         : ' · <span class="delta ' + (good ? 'up' : 'down') + '">' + Math.round(Math.abs(p) * 100) + '% ' + (good ? 'melhor' : 'pior') + '</span>';
     }
+    count++;
     return '<div class="panel">' + head(g) + '<b class="mono big">' + e.show(last) + '</b><small>' + e.what + ' na última sessão</small>' +
       spark(v.slice(-20), e.low) +
       '<small>' + v.length + ' ' + (v.length > 1 ? 'sessões' : 'sessão') + ' · melhor ' + e.show(best) + delta + '</small></div>';
   }).join('');
+  return count;
+}
+
+function renderEvo() {
+  renderEvoCards($('#hs-evo'), results, { linkHeaders: true, hideEmpty: false });
 }
 
 $('#hs-filter').innerHTML += Object.keys(EXN).map(k => '<option value="' + k + '">' + EXN[k] + '</option>').join('');
@@ -2336,6 +2375,13 @@ window.addEventListener('resize', () => {
   clearTimeout(rz);
   rz = setTimeout(() => {
     if (cur === 'inicio') renderChart(results.filter(r => r.ex === 'teste'));
+    if (UST_DATA && $('#usr-stats').open && UST_TAB === 'resumo') {
+      renderTestChart($('#ust-chart'), $('#ust-chart-tip'), (UST_DATA.results || []).filter(r => r.ex === 'teste'), {
+        gradId: 'ef-grad-usr',
+        textTitles: UST_DATA.textTitles,
+        emptyText: 'Este usuário ainda não realizou nenhum teste'
+      });
+    }
     trFit();
   }, 150);
 });
@@ -2357,6 +2403,13 @@ function genPassword() {
     for (let i = 0; i < 10; i++) out += chars[rand(chars.length)];
   }
   return out;
+}
+
+function userBadgesHtml(u) {
+  const isMe = USER && u.id === USER.id;
+  const roleB = '<span class="badge ' + (u.role === 'admin' ? 'admin' : '') + '">' + (u.role === 'admin' ? 'Admin' : 'Usuário') + '</span>';
+  const stB = '<span class="badge ' + (u.active ? 'good' : 'off') + '">' + (u.active ? 'Ativo' : 'Desativado') + '</span>';
+  return roleB + stB + (isMe ? '<span class="badge me">Você</span>' : '');
 }
 
 function renderUsers() {
@@ -2383,15 +2436,306 @@ function renderUsers() {
         '<button class="btn sm" type="button" data-uact="toggle"' + off + '>' + (u.active ? 'Desativar' : 'Ativar') + '</button>' +
         '<button class="btn sm danger" type="button" data-uact="del"' + off + '>' + (USR_DEL === u.id ? 'Confirmar' : 'Excluir') + '</button>';
       return '<tr>' +
-        '<td><b>' + esc(u.name) + '</b> ' + (isMe ? '<span class="badge me">Você</span>' : '') + '<br><span class="note mono">' + esc(u.email) + '</span></td>' +
+        '<td><button type="button" class="link-title" data-uact="stats" data-uid="' + u.id + '">' + esc(u.name) + '</button> ' + (isMe ? '<span class="badge me">Você</span>' : '') + '<br><span class="note mono">' + esc(u.email) + '</span></td>' +
         '<td>' + roleB + '</td>' +
         '<td>' + stB + '</td>' +
         '<td class="note">' + (u.resultCount || 0) + ' sessões · ' + (u.textCount || 0) + ' textos' + lastTxt + '</td>' +
         '<td><div class="row acts" data-uid="' + u.id + '">' +
+          '<button class="btn sm" type="button" data-uact="stats"' + off + '>Estatísticas</button>' +
           '<button class="btn sm" type="button" data-uact="edit"' + off + '>Editar</button>' +
           otherBtns +
         '</div></td></tr>';
     }).join('') : '<tr><td colspan="5">Nenhum usuário encontrado.</td></tr>');
+}
+
+function statCardHtml(label, value, sub, delta) {
+  return '<div class="stat">' +
+    '<div class="stat-top"><span class="label">' + esc(label) + '</span>' +
+      (delta ? '<span class="stat-delta ' + delta.cls + '">' + esc(delta.text) + '</span>' : '') +
+    '</div>' +
+    '<b>' + esc(value) + '</b>' +
+    '<small>' + esc(sub) + '</small>' +
+  '</div>';
+}
+
+function bestExerciseMark(ex, rows) {
+  if (!rows.length) return '–';
+  if (ex === 'teste') {
+    const withComp = rows.filter(r => r.comp != null);
+    if (withComp.length) {
+      const best = withComp.reduce((a, b) => (b.ppm * b.comp > a.ppm * a.comp ? b : a));
+      return fmt(best.ppm * best.comp) + ' ef. (' + fmt(best.ppm) + ' ppm)';
+    }
+    return fmt(Math.max(...rows.map(r => Number(r.ppm) || 0))) + ' ppm';
+  }
+  if (ex === 'guia') return fmt(Math.max(...rows.map(r => Number(r.ppm) || 0))) + ' ppm';
+  if (ex === 'rsvp') return fmt(Math.max(...rows.map(r => Number(r.real || r.ppm) || 0))) + ' ppm reais';
+  if (ex === 'schulte') {
+    const best = rows.reduce((a, b) => (b.time < a.time ? b : a));
+    return sec(best.time) + ' (' + best.n + '×' + best.n + ')';
+  }
+  if (ex === 'flash') {
+    const best = rows.reduce((a, b) => ((b.best || 0) > (a.best || 0) ? b : a));
+    return 'nível ' + best.best + ' (' + best.hits + '/10)';
+  }
+  if (ex === 'periferia') {
+    const best = rows.reduce((a, b) => ((b.maxD || 0) > (a.maxD || 0) ? b : a));
+    return best.maxD + '% (' + best.hits + '/12)';
+  }
+  if (ex === 'busca') {
+    const withN = rows.filter(r => r.n > 0);
+    if (withN.length) {
+      const best = withN.reduce((a, b) => ((b.time / b.n) < (a.time / a.n) ? b : a));
+      return sec(best.time / best.n) + ' / alvo';
+    }
+    return sec(Math.min(...rows.map(r => Number(r.time) || 0)));
+  }
+  if (ex === 'treino') {
+    const best = rows.reduce((a, b) => ((b.bpm || 0) > (a.bpm || 0) ? b : a));
+    return best.bpm + ' bpm (M' + best.mod + ' N' + best.lvl + ')';
+  }
+  return '–';
+}
+
+function setUserStatsTab(tab) {
+  UST_TAB = tab;
+  $$('#ust-tabs button[data-utab]').forEach(btn => {
+    btn.setAttribute('aria-selected', String(btn.dataset.utab === tab));
+  });
+  $('#ust-pane-resumo').hidden = tab !== 'resumo';
+  $('#ust-pane-resultados').hidden = tab !== 'resultados';
+  $('#ust-pane-textos').hidden = tab !== 'textos';
+  if (tab === 'resumo' && UST_DATA) {
+    renderTestChart($('#ust-chart'), $('#ust-chart-tip'), (UST_DATA.results || []).filter(r => r.ex === 'teste'), {
+      gradId: 'ef-grad-usr',
+      textTitles: UST_DATA.textTitles,
+      emptyText: 'Este usuário ainda não realizou nenhum teste'
+    });
+  }
+}
+
+function renderUserStatsResults() {
+  if (!UST_DATA) return;
+  const list = UST_DATA.results || [];
+  const f = $('#ust-filter').value;
+  const filtered = list.filter(r => !f || r.ex === f);
+  const rows = filtered.slice(-150).reverse();
+  $('#ust-res-count').textContent = filtered.length > 150
+    ? 'Mostrando 150 de ' + filtered.length + ' sessões'
+    : filtered.length + (filtered.length === 1 ? ' sessão' : ' sessões');
+  const titles = UST_DATA.textTitles || {};
+  $('#ust-res-table').innerHTML =
+    '<tr><th>Data</th><th>Exercício</th><th>Resultado</th></tr>' +
+    (rows.length ? rows.map(r => {
+      const txtTitle = (r.ex === 'teste' && r.text && titles[r.text])
+        ? '<br><span class="note">' + esc(titles[r.text]) + '</span>'
+        : '';
+      return '<tr>' +
+        '<td class="mono">' + new Date(r.t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) + '</td>' +
+        '<td><span class="badge">' + esc(EXN[r.ex] || r.ex) + '</span></td>' +
+        '<td>' + esc(summary(r)) + txtTitle + '</td>' +
+      '</tr>';
+    }).join('') : '<tr><td colspan="3">' + (list.length ? 'Nenhuma sessão neste exercício.' : 'Nenhum resultado registrado para este usuário.') + '</td></tr>');
+}
+
+function renderUserStats(data) {
+  const u = data.user;
+  const list = data.results || [];
+  const texts = data.texts || [];
+  const tests = list.filter(r => r.ex === 'teste');
+  const testsComp = tests.filter(r => r.comp != null);
+  const b = computeBaseline(list);
+  const st = computeStreak(list);
+
+  $('#ust-title').textContent = u.name;
+  $('#ust-badges').innerHTML = userBadgesHtml(u);
+  const createdStr = u.createdAt ? new Date(u.createdAt).toLocaleDateString('pt-BR') : '–';
+  const loginStr = u.lastLoginAt
+    ? new Date(u.lastLoginAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : 'nunca entrou';
+  $('#ust-meta').textContent = u.email + ' · cadastrado em ' + createdStr + ' · último acesso: ' + loginStr;
+
+  $('#ust-tab-res').textContent = 'Resultados (' + list.length + ')';
+  $('#ust-tab-txt').textContent = 'Textos (' + texts.length + ')';
+  $('#ust-plan').textContent = b
+    ? 'Semana ' + (b.week + 1) + ' de 4 · Alvos: Guia ' + b.guia + ' ppm · RSVP ' + b.rsvp + ' ppm'
+    : 'Plano ainda não iniciado';
+
+  const prev = tests.length >= 2 ? tests[tests.length - 2] : null;
+  const curEf = b && b.last.comp != null ? b.last.ppm * b.last.comp : null;
+  const prevEf = prev && prev.comp != null ? prev.ppm * prev.comp : null;
+  const avgPpm = tests.length ? tests.reduce((s, r) => s + r.ppm, 0) / tests.length : null;
+  const bestPpm = tests.length ? Math.max(...tests.map(r => r.ppm)) : null;
+  const avgComp = testsComp.length ? testsComp.reduce((s, r) => s + r.comp, 0) / testsComp.length : null;
+  const bestEf = testsComp.length ? Math.max(...testsComp.map(r => r.ppm * r.comp)) : null;
+
+  const now = Date.now();
+  const todayKey = dayKey(now);
+  const todayN = list.filter(r => dayKey(r.t) === todayKey).length;
+  const last7 = list.filter(r => r.t >= now - 7 * 864e5).length;
+  const last30 = list.filter(r => r.t >= now - 30 * 864e5).length;
+
+  $('#ust-kpis-read').innerHTML =
+    statCardHtml(
+      'Velocidade base',
+      b ? fmt(b.last.ppm) : '–',
+      tests.length ? 'média ' + fmt(avgPpm) + ' · melhor ' + fmt(bestPpm) + ' ppm' : 'nenhum teste ainda',
+      deltaInfo(b ? b.last.ppm : null, prev ? prev.ppm : null, '')
+    ) +
+    statCardHtml(
+      'Compreensão',
+      b && b.last.comp != null ? Math.round(b.last.comp * 100) + '%' : '–',
+      testsComp.length ? 'média ' + Math.round(avgComp * 100) + '% em ' + testsComp.length + (testsComp.length === 1 ? ' teste' : ' testes') : 'sem questionários respondidos',
+      null
+    ) +
+    statCardHtml(
+      'Velocidade efetiva',
+      curEf != null ? fmt(curEf) : '–',
+      bestEf != null ? 'melhor ' + fmt(bestEf) + ' ppm · ' + tests.length + (tests.length === 1 ? ' teste' : ' testes') : 'ppm × compreensão',
+      deltaInfo(curEf, prevEf, '')
+    ) +
+    statCardHtml(
+      'Sequência',
+      String(st.streak),
+      st.activeDays + (st.activeDays === 1 ? ' dia ativo' : ' dias ativos') + ' · ' + last7 + ' em 7d',
+      null
+    );
+
+  const byEx = new Map();
+  list.forEach(r => {
+    if (!byEx.has(r.ex)) byEx.set(r.ex, []);
+    byEx.get(r.ex).push(r);
+  });
+  const practiced = [...byEx.entries()]
+    .map(([ex, rows]) => ({ ex, rows, count: rows.length, last: rows[rows.length - 1] }))
+    .sort((a, b2) => b2.count - a.count || b2.last.t - a.last.t);
+  const topEx = practiced[0] || null;
+  const iaTexts = texts.filter(t => t.source === 'ia').length;
+  const manTexts = texts.length - iaTexts;
+  const lastAct = list.length ? list[list.length - 1] : null;
+  const firstAct = list.length ? list[0] : null;
+
+  $('#ust-kpis-use').innerHTML =
+    statCardHtml(
+      'Sessões totais',
+      fmt(list.length),
+      'hoje: ' + todayN + ' · 7d: ' + last7 + ' · 30d: ' + last30,
+      null
+    ) +
+    statCardHtml(
+      'Exercício mais usado',
+      topEx ? (EXN[topEx.ex] || topEx.ex) : '–',
+      topEx ? topEx.count + (topEx.count === 1 ? ' sessão' : ' sessões') + ' (' + Math.round(100 * topEx.count / list.length) + '%)' : 'nenhum exercício ainda',
+      null
+    ) +
+    statCardHtml(
+      'Textos próprios',
+      fmt(texts.length),
+      texts.length ? iaTexts + ' por IA · ' + manTexts + ' ' + (manTexts === 1 ? 'manual' : 'manuais') : 'nenhum texto próprio',
+      null
+    ) +
+    statCardHtml(
+      'Última atividade',
+      lastAct ? new Date(lastAct.t).toLocaleDateString('pt-BR') : '–',
+      lastAct
+        ? new Date(lastAct.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · início em ' + new Date(firstAct.t).toLocaleDateString('pt-BR')
+        : 'nenhuma sessão registrada',
+      null
+    );
+
+  $('#ust-usage').innerHTML =
+    '<tr><th>Exercício</th><th>Sessões</th><th>Participação</th><th>Melhor marca</th><th>Última sessão</th></tr>' +
+    (practiced.length ? practiced.map(item => {
+      const pct = Math.round(100 * item.count / list.length);
+      return '<tr>' +
+        '<td><span class="badge">' + esc(EXN[item.ex] || item.ex) + '</span></td>' +
+        '<td class="mono">' + item.count + '</td>' +
+        '<td><div class="ust-bar-cell"><div class="ust-bar" aria-hidden="true"><i style="width:' + pct + '%"></i></div><span class="note mono">' + pct + '%</span></div></td>' +
+        '<td class="mono">' + esc(bestExerciseMark(item.ex, item.rows)) + '</td>' +
+        '<td><span class="mono">' + new Date(item.last.t).toLocaleDateString('pt-BR') + '</span><br><span class="note">' + esc(summary(item.last)) + '</span></td>' +
+      '</tr>';
+    }).join('') : '<tr><td colspan="5">Nenhuma sessão registrada ainda.</td></tr>');
+
+  const unused = Object.keys(EXN).filter(k => !byEx.has(k)).map(k => EXN[k]);
+  if (list.length && unused.length) {
+    $('#ust-unused').textContent = 'Ainda não praticados: ' + unused.join(', ') + '.';
+    $('#ust-unused').hidden = false;
+  } else {
+    $('#ust-unused').hidden = true;
+  }
+
+  const evoCount = renderEvoCards($('#ust-evo'), list, { linkHeaders: false, hideEmpty: true });
+  $('#ust-evo-sec').hidden = evoCount === 0;
+
+  const filterEl = $('#ust-filter');
+  filterEl.innerHTML = '<option value="">Todos (' + list.length + ')</option>' +
+    Object.keys(EXN).filter(k => byEx.has(k)).map(k => '<option value="' + k + '">' + esc(EXN[k]) + ' (' + byEx.get(k).length + ')</option>').join('');
+  filterEl.value = '';
+  renderUserStatsResults();
+
+  const totalWords = texts.reduce((s, t) => s + (t.words || 0), 0);
+  $('#ust-texts-meta').textContent = texts.length ? texts.length + (texts.length === 1 ? ' texto' : ' textos') + ' · ' + fmt(totalWords) + ' palavras' : '';
+  $('#ust-texts-table').innerHTML =
+    '<tr><th>Título</th><th>Origem</th><th>Palavras</th><th>Questionário</th><th>Criado em</th></tr>' +
+    (texts.length ? texts.map(t => {
+      const quizB = t.quizCount
+        ? '<span class="badge good">' + t.quizCount + ' perguntas</span>'
+        : '<span class="badge bad">Sem questionário</span>';
+      const metaParts = [];
+      if (t.meta && t.meta.tipo) metaParts.push(t.meta.tipo);
+      if (t.meta && t.meta.nivel) metaParts.push(t.meta.nivel);
+      const sub = metaParts.length ? '<br><span class="note">' + esc(metaParts.join(' · ')) + '</span>' : '';
+      return '<tr>' +
+        '<td><b>' + esc(t.title) + '</b>' + sub + '</td>' +
+        '<td>' + esc(SRC[t.source] || t.source || '–') + '</td>' +
+        '<td class="mono">' + fmt(t.words || 0) + '</td>' +
+        '<td>' + quizB + '</td>' +
+        '<td class="mono">' + (t.createdAt ? new Date(t.createdAt).toLocaleDateString('pt-BR') : '–') + '</td>' +
+      '</tr>';
+    }).join('') : '<tr><td colspan="5">Este usuário ainda não cadastrou nem gerou textos próprios.</td></tr>');
+
+  setUserStatsTab('resumo');
+}
+
+async function openUserStats(u) {
+  const reqId = ++UST_REQ;
+  UST_DATA = null;
+  UST_TAB = 'resumo';
+
+  $('#ust-title').textContent = u.name;
+  $('#ust-badges').innerHTML = userBadgesHtml(u);
+  $('#ust-meta').textContent = u.email;
+  $('#ust-edit-btn').dataset.uid = String(u.id);
+  $('#ust-loading').hidden = false;
+  $('#ust-err').hidden = true;
+  $('#ust-content').hidden = true;
+  $('#usr-stats').showModal();
+
+  try {
+    const data = await api('GET', '/api/admin/users/' + u.id + '/stats');
+    if (reqId !== UST_REQ || !$('#usr-stats').open) return;
+    UST_DATA = data;
+    $('#ust-loading').hidden = true;
+    $('#ust-content').hidden = false;
+    renderUserStats(data);
+  } catch (err) {
+    if (reqId !== UST_REQ) return;
+    $('#ust-loading').hidden = true;
+    $('#ust-err').textContent = err.message;
+    $('#ust-err').hidden = false;
+  }
+}
+
+function openUserEdit(u) {
+  if (!u) return;
+  $('#ue-id').value = u.id;
+  $('#ue-name').value = u.name;
+  $('#ue-email').value = u.email;
+  $('#ue-role').value = u.role;
+  $('#ue-role').disabled = USER && u.id === USER.id;
+  $('#ue-pass').value = '';
+  $('#ue-msg').textContent = '';
+  $('#usr-edit').showModal();
 }
 
 async function loadUsers() {
@@ -2444,21 +2788,20 @@ $('#usr-new-form').onsubmit = async e => {
 
 $('#usr-table').onclick = async e => {
   const b = e.target.closest('button[data-uact]');
-  if (!b || USR_BUSY) return;
-  const id = +b.parentElement.dataset.uid;
+  if (!b) return;
+  const id = +(b.dataset.uid || b.parentElement.dataset.uid);
   const act = b.dataset.uact;
   const u = USERS_LIST.find(x => x.id === id);
   if (!u) return;
 
+  if (act === 'stats') {
+    openUserStats(u);
+    return;
+  }
+  if (USR_BUSY) return;
+
   if (act === 'edit') {
-    $('#ue-id').value = u.id;
-    $('#ue-name').value = u.name;
-    $('#ue-email').value = u.email;
-    $('#ue-role').value = u.role;
-    $('#ue-role').disabled = USER && u.id === USER.id;
-    $('#ue-pass').value = '';
-    $('#ue-msg').textContent = '';
-    $('#usr-edit').showModal();
+    openUserEdit(u);
     return;
   }
   if (act === 'toggle') {
@@ -2497,6 +2840,21 @@ $('#usr-table').onclick = async e => {
 
 $('#ue-cancel').onclick = () => $('#usr-edit').close();
 $('#usr-edit').onclick = e => { if (e.target === e.currentTarget) e.currentTarget.close(); };
+
+$('#ust-tabs').onclick = e => {
+  const b = e.target.closest('button[data-utab]');
+  if (b) setUserStatsTab(b.dataset.utab);
+};
+$('#ust-filter').onchange = renderUserStatsResults;
+$('#ust-close').onclick = () => $('#usr-stats').close();
+$('#usr-stats').onclick = e => { if (e.target === e.currentTarget) e.currentTarget.close(); };
+$('#ust-edit-btn').onclick = () => {
+  const id = +$('#ust-edit-btn').dataset.uid;
+  const u = (UST_DATA && UST_DATA.user && UST_DATA.user.id === id) ? UST_DATA.user : USERS_LIST.find(x => x.id === id);
+  if (!u) return;
+  $('#usr-stats').close();
+  openUserEdit(u);
+};
 $('#usr-edit-form').onsubmit = async e => {
   e.preventDefault();
   const id = +$('#ue-id').value;
