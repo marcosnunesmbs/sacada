@@ -78,6 +78,43 @@ const IC = {
   spin: '<span class="spin" aria-hidden="true"></span>'
 };
 
+/* ---------- tela de abertura ---------- */
+const STANDALONE = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const SP = { at: 0, timers: [] };
+function showSplash() {
+  SP.timers.forEach(clearTimeout);
+  SP.at = performance.now();
+  $('#sp-fail').hidden = true;
+  $('#sp-load').hidden = false;
+  clearTimeout(window.spSlow);
+  window.spSlow = setTimeout(() => {
+    $('#sp-msg').textContent = 'Está demorando mais que o normal.';
+    $('#sp-fail').hidden = false;
+  }, 12000);
+  $('#splash').classList.remove('out');
+  $('#splash').hidden = false;
+  document.body.classList.add('booting');
+}
+function hideSplash() {
+  if (!document.body.classList.contains('booting')) return;
+  clearTimeout(window.spSlow);
+  document.body.classList.remove('booting');
+  // no app instalado, a animação de abertura (1 s) termina antes de sair; no navegador, sai assim que carrega
+  const min = STANDALONE && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 1100 : 0;
+  SP.timers = [setTimeout(() => {
+    $('#splash').classList.add('out');
+    SP.timers.push(setTimeout(() => { $('#splash').hidden = true; }, 260));
+  }, Math.max(0, SP.at + min - performance.now()))];
+}
+function failSplash() {
+  clearTimeout(window.spSlow);
+  $('#sp-msg').textContent = navigator.onLine
+    ? 'O servidor não respondeu. Verifique sua conexão; o Sacada continua tentando.'
+    : 'Você está sem conexão. O Sacada abre assim que a internet voltar.';
+  $('#sp-load').hidden = true;
+  $('#sp-fail').hidden = false;
+}
+
 /* ---------- toast ---------- */
 let toastTimer = null;
 function toast(msg, opts) {
@@ -96,7 +133,7 @@ function toast(msg, opts) {
   }
   box.className = 'toast' + (o.type ? ' ' + o.type : '');
   box.hidden = false;
-  toastTimer = setTimeout(() => { box.hidden = true; }, o.actionLabel ? 6500 : 4200);
+  if (!o.sticky) toastTimer = setTimeout(() => { box.hidden = true; }, o.actionLabel ? 6500 : 4200);
 }
 $('#toast-close').onclick = () => { clearTimeout(toastTimer); $('#toast').hidden = true; };
 
@@ -180,11 +217,12 @@ function logout(msg) {
   UST_REQ++;
   bkReset();
   document.body.classList.add('locked');
+  hideSplash();
   $('#sb-user').hidden = true;
   $('#nav-users').hidden = true;
   $('#lg-shared-wrap').hidden = true;
   $('#la-shared-wrap').hidden = true;
-  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help', '#bk-edit', '#bk-log', '#bk-goalm'].forEach(sel => {
+  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help', '#bk-edit', '#bk-log', '#bk-goalm', '#pwa-ios'].forEach(sel => {
     try { const d = $(sel); if (d && d.open) d.close(); } catch (e) {}
   });
   stopAllExercises();
@@ -197,6 +235,7 @@ function logout(msg) {
 
 async function checkAuth() {
   const r = await fetch('/api/auth', { headers: authHeaders() });
+  if (!r.ok) throw new Error('Erro ' + r.status + ' no servidor.');
   const d = await r.json();
   if (d.valid && d.user) applyUser(d.user);
   return { ok: !d.required || d.valid, user: d.user || null };
@@ -228,14 +267,15 @@ function logResult(ex, data) {
 /* ---------- tema, sidebar, preferências de leitura e modo foco ---------- */
 const THEMES = ['light', 'sepia', 'dark'];
 const THEME_INFO = {
-  light: { label: 'Papel', icon: IC.sun },
-  sepia: { label: 'Sépia', icon: IC.sepia },
-  dark: { label: 'Noite', icon: IC.moon }
+  light: { label: 'Papel', icon: IC.sun, bg: '#F8F6F1' },
+  sepia: { label: 'Sépia', icon: IC.sepia, bg: '#EFE7D6' },
+  dark: { label: 'Noite', icon: IC.moon, bg: '#141311' }
 };
 
 function setTheme(t) {
   if (!THEMES.includes(t)) t = 'light';
   document.documentElement.dataset.theme = t;
+  $('meta[name=theme-color]').content = THEME_INFO[t].bg;
   try { localStorage.setItem('sacada_theme', t); } catch (e) {}
   $$('[data-theme-opt]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === t)));
   const cyc = $('#theme-cycle');
@@ -350,7 +390,26 @@ applyReadPrefs();
 /* Modo Foco e Atenuação */
 function setPlaying(on) {
   document.body.classList.toggle('is-playing', !!on);
+  keepAwake(!!on);
 }
+
+/* Impede a tela do celular de apagar no meio de uma leitura ou treino. */
+const WAKE = { on: false, lock: null };
+async function keepAwake(on) {
+  WAKE.on = on;
+  if (!on) {
+    if (WAKE.lock) { WAKE.lock.release().catch(() => {}); WAKE.lock = null; }
+    return;
+  }
+  if (WAKE.lock || !navigator.wakeLock || document.hidden) return;
+  try {
+    const l = await navigator.wakeLock.request('screen');
+    if (!WAKE.on || WAKE.lock) return l.release();
+    WAKE.lock = l;
+    l.addEventListener('release', () => { if (WAKE.lock === l) WAKE.lock = null; });
+  } catch (e) { /* bateria fraca ou sem suporte: segue sem */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && WAKE.on) keepAwake(true); });
 
 function setFocus(on) {
   document.body.classList.toggle('focus-mode', !!on);
@@ -3380,13 +3439,14 @@ $('#pw-form').onsubmit = async e => {
 async function start() {
   $('#boot-err').hidden = true;
   try {
-    [AI, results] = await Promise.all([api('GET', '/api/status'), api('GET', '/api/resultados')]);
-    await loadTexts();
-    await loadBooks().catch(e => { if (e.auth) throw e; }); // sem os livros, o resto do app segue funcionando
+    [AI, results] = await Promise.all([
+      api('GET', '/api/status'), api('GET', '/api/resultados'), loadTexts(),
+      loadBooks().catch(e => { if (e.auth) throw e; }) // sem os livros, o resto do app segue funcionando
+    ]);
   } catch (e) {
     if (e.auth) return;
     const b = $('#boot-err');
-    b.textContent = 'O servidor não respondeu. Inicie-o com "npm start" na pasta do projeto e recarregue a página.';
+    b.textContent = 'Não foi possível carregar seus dados. Verifique a conexão e recarregue a página.';
     b.hidden = false;
   }
   document.body.classList.remove('locked');
@@ -3395,12 +3455,14 @@ async function start() {
   bindRange('rs-ppm');
   applyTargets();
   route();
+  hideSplash();
 }
 
 $('#lg-form').onsubmit = async e => {
   e.preventDefault();
   const btn = $('#lg-btn'), msg = $('#lg-msg');
   btn.disabled = true;
+  btn.innerHTML = IC.spin + 'Entrando…';
   msg.textContent = '';
   try {
     const r = await fetch('/api/login', {
@@ -3417,25 +3479,90 @@ $('#lg-form').onsubmit = async e => {
     AUTH.set(d.token || '');
     $('#lg-pass').value = '';
     if (d.user) applyUser(d.user);
+    showSplash();
     await start();
   } catch (err) {
+    hideSplash();
     msg.textContent = 'O servidor não respondeu.';
   } finally {
     btn.disabled = false;
+    btn.textContent = 'Entrar';
   }
 };
 
 $('#logout').onclick = () => logout('');
 
-(async function boot() {
-  let ok = false;
+/* ---------- aplicativo instalável (PWA) ---------- */
+const PWA = { prompt: null, reload: false, checked: 0 };
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  PWA.prompt = e;
+  $('#pwa-install').hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+  PWA.prompt = null;
+  $('#pwa-install').hidden = true;
+  toast('Sacada instalado. Abra pelo ícone do aplicativo.', { type: 'ok' });
+});
+if (IS_IOS && !STANDALONE) $('#pwa-install').hidden = false;
+$('#pwa-install').onclick = async () => {
+  if (!PWA.prompt) { openDrawer(false); $('#pwa-ios').showModal(); return; }
+  const p = PWA.prompt;
+  PWA.prompt = null; // o navegador só aceita usar o convite uma vez
+  $('#pwa-install').hidden = true;
+  p.prompt();
+};
+
+function offerUpdate(worker) {
+  toast('Há uma versão nova do Sacada.', {
+    actionLabel: 'Atualizar', sticky: true,
+    onAction: () => { PWA.reload = true; worker.postMessage('atualizar'); }
+  });
+}
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (PWA.reload) location.reload(); });
+  navigator.serviceWorker.register('/sw.js').then(reg => {
+    if (reg.waiting && navigator.serviceWorker.controller) offerUpdate(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) offerUpdate(w); });
+    });
+    // o app instalado pode ficar dias aberto: procura versão nova ao voltar para ele, no máximo a cada hora
+    PWA.checked = Date.now();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden || Date.now() - PWA.checked < 36e5) return;
+      PWA.checked = Date.now();
+      reg.update().catch(() => {});
+    });
+  }).catch(() => {});
+}
+
+const syncOnline = () => { $('#off-bar').hidden = navigator.onLine; };
+window.addEventListener('offline', syncOnline);
+window.addEventListener('online', () => {
+  syncOnline();
+  if (!$('#sp-fail').hidden) boot();
+});
+syncOnline();
+
+let booting = false;
+async function boot() {
+  if (booting) return;
+  clearTimeout(SP.retry);
+  booting = true;
   try {
+    if (!AUTH.get()) return logout('');
     const res = await checkAuth();
-    ok = res.ok;
+    if (res.ok) await start();
+    else logout('Sessão expirada. Entre de novo.');
   } catch (e) {
-    document.body.classList.remove('locked');
-    ok = true;
-  }
-  if (ok) start();
-  else logout(AUTH.get() ? 'Sessão expirada. Entre de novo.' : '');
-})();
+    failSplash();
+    // o aviso "online" do navegador nem sempre chega: continua tentando em silêncio
+    clearTimeout(SP.retry);
+    SP.retry = setTimeout(boot, 5000);
+  } finally { booting = false; }
+}
+$('#sp-retry').onclick = () => { showSplash(); boot(); };
+boot();

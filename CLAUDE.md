@@ -40,6 +40,12 @@ Config comes from `.env` (see `.env.example`): `OPENROUTER_API_KEY`, `OPENROUTER
 - The goal lives in `users.prefs.goal` (`{ period: 'dia' | 'semana', pages }`) and sums all books. The reading streak is separate from the exercise streak, and clearing results does not touch books.
 - Catalog search runs through the server (`searchBooks()`): Google Books first when `GOOGLE_BOOKS_API_KEY` is set, Open Library as fallback and to fill a missing cover/page count on ISBN lookups. Catalog covers are referenced as `{ gb: volumeId }` or `{ ol: coverId }`, never by client-supplied URL. Covers are stored as blobs in `books.cover` (300 KB max) and need the auth header, so the client loads them with `fetch` + object URLs.
 
+### PWA & Boot
+
+- `<body class="locked booting">`: `#splash` covers everything until `boot()` resolves the session, so the login form never flashes for logged-in users. `showSplash()` / `hideSplash()` / `failSplash()` control it.
+- `public/sw.js` serves the interface cache-first; `/api` is never cached. `serveWorker()` replaces `__VERSAO__` with a hash of `public/`, so any change there produces a new worker and the client offers "Atualizar". While developing, click it (or bypass the service worker in DevTools) to see changes. New files needed offline go in `SHELL`.
+- Icons in `public/icons/` are derived from `logo.png`; the splash redraws the logo as inline SVG.
+
 ### API
 
 `GET /api/health` · `GET /api/auth` · `POST /api/login` · `GET /api/me` · `PATCH /api/me/prefs` · `POST /api/me/password` · `GET /api/status` · `GET|POST /api/textos` · `DELETE /api/textos/:id` · `POST /api/textos/gerar` · `POST /api/textos/:id/questionario` · `GET|POST|DELETE /api/resultados` · `GET|POST /api/livros` · `PATCH|DELETE /api/livros/:id` · `GET /api/livros/busca?q=` · `GET /api/livros/:id/capa` · `POST /api/livros/:id/leituras` · `DELETE /api/leituras/:id` · Admin only: `GET|POST /api/admin/users` · `GET /api/admin/users/:id/stats` · `PATCH|DELETE /api/admin/users/:id`. Text limits: 80–6000 words, request body 1 MB.

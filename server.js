@@ -974,11 +974,24 @@ async function api(req, res, url) {
   throw httpErr(404, 'Rota não encontrada.');
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 const PUBLIC = path.join(ROOT, 'public');
+// O service worker leva a versão da interface: qualquer mudança em public/ gera um sw.js diferente e o app se atualiza.
+function serveWorker(res) {
+  const hash = crypto.createHash('sha256');
+  for (const f of fs.readdirSync(PUBLIC, { recursive: true }).map(String).sort()) {
+    const file = path.join(PUBLIC, f);
+    if (fs.statSync(file).isFile()) hash.update(f).update(fs.readFileSync(file));
+  }
+  const js = fs.readFileSync(path.join(PUBLIC, 'sw.js'), 'utf8').replace('__VERSAO__', hash.digest('hex').slice(0, 12));
+  res.writeHead(200, { 'Content-Type': MIME['.js'], 'Cache-Control': 'no-cache' });
+  res.end(js);
+}
+
 function serveStatic(req, res, url) {
   let rel; try { rel = decodeURIComponent(url.pathname); } catch (e) { rel = '/'; }
   if (rel === '/') rel = '/index.html';
+  if (rel === '/sw.js') return serveWorker(res);
   const file = path.normalize(path.join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });

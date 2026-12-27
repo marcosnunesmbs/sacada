@@ -2183,6 +2183,52 @@ dialog.modal.modal-wide { width: min(920px, calc(100vw - 28px)); }
 }
 
 body.locked .app-shell { display: none; }
+body.booting #login { display: none; }
+
+/* ---------- Tela de abertura ----------
+   As animações só têm "from": sem movimento (prefers-reduced-motion), a logo já aparece pronta. */
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  background: var(--bg);
+  color: var(--ink);
+  transition: opacity 0.25s ease-out;
+}
+#splash.out { opacity: 0; pointer-events: none; }
+#splash svg { width: min(180px, 46vw); overflow: visible; }
+#splash b { font-family: var(--read); font-size: 28px; letter-spacing: -0.025em; animation: sp-up 0.4s 0.6s ease-out backwards; }
+.sp-line, .sp-dot { fill: var(--ink); }
+.sp-arc { fill: var(--accent); }
+.sp-sweep { fill: none; stroke: #fff; stroke-width: 84; stroke-dasharray: 1 1; animation: sp-sweep 0.5s 0.3s cubic-bezier(0.5, 0, 0.2, 1) backwards; }
+.sp-line { transform-origin: 82px 370px; animation: sp-line 0.4s ease-out backwards; }
+.sp-dot { transform-box: fill-box; transform-origin: center; animation: sp-pop 0.3s 0.15s ease-out backwards; }
+.sp-dot.b { animation-delay: 0.7s; }
+.sp-load { width: 120px; height: 3px; border-radius: 999px; background: var(--soft); overflow: hidden; animation: sp-up 0.3s 1.1s backwards; }
+.sp-load i { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--accent); animation: sp-run 1.1s infinite ease-in-out; }
+.sp-fail { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 320px; text-align: center; color: var(--ink-2); font-size: 14.5px; }
+@keyframes sp-line { from { transform: scaleX(0); } }
+@keyframes sp-pop { from { transform: scale(0); } }
+@keyframes sp-sweep { from { stroke-dashoffset: 1; } }
+@keyframes sp-up { from { opacity: 0; transform: translateY(6px); } }
+@keyframes sp-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+/* ---------- Uso como aplicativo ---------- */
+.off-bar { padding: 8px 16px; text-align: center; font-size: 13.5px; background: var(--primary); color: var(--primary-ink); }
+@media (display-mode: standalone) {
+  body { overscroll-behavior-y: none; }
+  .btn, .nav-link, .seg-tabs, .theme-seg { -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+}
+@media (pointer: coarse) {
+  /* abaixo de 16px, o iPhone dá zoom ao focar um campo */
+  .ctl input, .ctl select, textarea, #login input[type=email], #login input[type=password] { font-size: 16px !important; }
+}
 body:not(.locked) #login { display: none; }
 
 #login {

@@ -6,12 +6,19 @@
 <title>Sacada — Treinador de Leitura Rápida</title>
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="512x512" href="/logo.png">
-<link rel="apple-touch-icon" href="/logo.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#F8F6F1">
+<meta name="description" content="Treino de leitura rápida com compreensão e acompanhamento dos seus livros.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sacada">
 <script>(function(){
   var d=document.documentElement;
   try{
     var t=localStorage.getItem('sacada_theme');
     d.dataset.theme=(t==='dark'||t==='sepia'||t==='light')?t:'light';
+    document.querySelector('meta[name=theme-color]').content={light:'#F8F6F1',sepia:'#EFE7D6',dark:'#141311'}[d.dataset.theme];
     var sb=localStorage.getItem('sacada_sidebar');
     if(sb==='collapsed'||sb==='open')d.dataset.sidebar=sb;
     var r=JSON.parse(localStorage.getItem('sacada_read')||'null');
@@ -24,11 +31,30 @@
 })()</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&display=swap">
+<link rel="stylesheet" media="print" onload="this.media='all'" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,500;0,7..72,600;0,7..72,700;1,7..72,400;1,7..72,500&display=swap">
 <link rel="stylesheet" href="/styles.css">
 <script src="/app.js" defer></script>
 </head>
-<body class="locked">
+<body class="locked booting">
+
+<!-- TELA DE ABERTURA: a logo animada como uma sacada, de um ponto de fixação ao outro -->
+<div id="splash" role="status" aria-label="Carregando o Sacada">
+  <svg viewBox="70 110 372 290" aria-hidden="true">
+    <defs><mask id="sp-m" maskUnits="userSpaceOnUse" x="70" y="90" width="372" height="310"><path class="sp-sweep" pathLength="1" d="M138 304C195 210 265 152 335 152C402 152 400 226 340 300"/></mask></defs>
+    <rect class="sp-line" x="82" y="362" width="348" height="16"/>
+    <circle class="sp-dot" cx="132" cy="322" r="25"/>
+    <path class="sp-arc" mask="url(#sp-m)" d="M150 289C190 200 262 133 346 133C386 133 406 155 406 188C406 222 385 257 350 288C359 266 364 243 364 224C364 192 346 176 315 176C262 176 195 225 150 289Z"/>
+    <circle class="sp-dot b" cx="338" cy="322" r="25"/>
+  </svg>
+  <b>Sacada</b>
+  <div class="sp-load" id="sp-load"><i></i></div>
+  <div class="sp-fail" id="sp-fail" hidden>
+    <p id="sp-msg">Está demorando mais que o normal.</p>
+    <button class="btn" id="sp-retry" type="button">Tentar de novo</button>
+  </div>
+</div>
+<script>window.spSlow=setTimeout(function(){document.getElementById('sp-fail').hidden=false},12000);
+document.getElementById('sp-retry').onclick=function(){location.reload()}</script>
 
 <!-- LOGIN -->
 <div id="login">
@@ -119,6 +145,10 @@
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </button>
       </div>
+      <button class="btn sb-logout" id="pwa-install" type="button" title="Instalar o aplicativo" hidden>
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
+        <span class="sb-txt">Instalar app</span>
+      </button>
       <button class="btn sb-logout" id="logout" type="button" title="Sair da sessão">
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>
         <span class="sb-txt">Sair</span>
@@ -151,6 +181,8 @@
         <button class="btn sm" id="fb-exit" type="button">Sair do foco <kbd class="kbd">Esc</kbd></button>
       </div>
     </div>
+
+    <p class="off-bar" id="off-bar" role="status" hidden>Sem conexão. O que você fizer agora não será salvo.</p>
 
     <main class="content">
       <p class="fb no" id="boot-err" hidden></p>
@@ -1138,6 +1170,22 @@
       <button class="btn primary" id="pw-submit" type="submit">Atualizar senha</button>
     </div>
   </form>
+</dialog>
+
+<!-- MODAL INSTALAR NO IPHONE/IPAD -->
+<dialog class="modal bk-narrow" id="pwa-ios" aria-labelledby="pi-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="pi-title">Instalar no iPhone ou iPad</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <div class="modal-b">
+    <ol>
+      <li>Toque em <b>Compartilhar</b> no navegador (o quadrado com a seta para cima).</li>
+      <li>Escolha <b>Adicionar à Tela de Início</b>.</li>
+      <li>Confirme em <b>Adicionar</b> e abra o Sacada pelo novo ícone.</li>
+    </ol>
+  </div>
+  <form method="dialog" class="modal-f"><button class="btn primary" value="ok">Entendi</button></form>
 </dialog>
 
 <!-- TOAST -->

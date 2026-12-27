@@ -9,6 +9,7 @@ Um servidor Node persiste usuários, preferências, textos e resultados em **MyS
 - **Dados por usuário:** cada conta mantém seu próprio histórico de resultados, estatísticas, sequência diária, preferências de leitura e textos privados.
 - **Textos compartilhados + privados:** todos os usuários acessam os textos base (e textos que o administrador marcar como compartilhados), além de poderem criar/gerar textos próprios.
 - **Livros e meta de leitura (`#livros`):** cada usuário cadastra os livros que está lendo (com capa e total de páginas), registra as páginas do dia e define uma meta diária ou semanal, acompanhada no Dashboard. A página também conta os livros lidos no ano, pela data de conclusão. A busca por título ou ISBN consulta o Google Books (com `GOOGLE_BOOKS_API_KEY`) e usa a [Open Library](https://openlibrary.org), que não exige chave, como reserva; só o termo buscado é enviado.
+- **Aplicativo instalável (PWA):** pelo botão "Instalar app" no menu, o Sacada vira um aplicativo no celular ou no computador, com ícone, tela de abertura e atalhos. Exige HTTPS (ou `localhost`). A interface abre sem internet, mas os dados precisam de conexão.
 - **Painel administrativo (`#usuarios`):** administradores podem cadastrar novos usuários, editar dados, redefinir senhas, ativar/desativar contas e excluir usuários.
 
 ## Como rodar localmente
