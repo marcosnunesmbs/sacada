@@ -2063,7 +2063,10 @@ function bkOpenGoal() {
   $('#bg-pages').select();
 }
 
-/* BK.cover: undefined = não mudou, null = remover, { data } = enviada, { ol } = do catálogo */
+/* BK.cover: undefined = não mudou, null = remover, { data } = enviada, { gb } ou { ol } = do catálogo */
+const bkCatalogUrl = (c, small) => c.gb
+  ? 'https://books.google.com/books/content?id=' + encodeURIComponent(c.gb) + '&printsec=frontcover&img=1&zoom=1'
+  : 'https://covers.openlibrary.org/b/id/' + c.ol + (small ? '-S.jpg' : '-M.jpg');
 function bkFormCover() {
   const el = $('#be-cover'), c = BK.cover;
   const book = BK.edit ? bkFind(BK.edit) : null;
@@ -2071,7 +2074,7 @@ function bkFormCover() {
   el.innerHTML = '<span>' + esc($('#be-name').value || 'Sem capa') + '</span>';
   delete el.dataset.cover;
   if (c && c.data) bkSetCover(el, c.data);
-  else if (c && c.ol) bkSetCover(el, 'https://covers.openlibrary.org/b/id/' + c.ol + '-M.jpg');
+  else if (c) bkSetCover(el, bkCatalogUrl(c));
   else if (has) { el.dataset.cover = book.id + ':' + book.coverV; bkPaint(el.parentElement); }
   $('#be-nocover').hidden = !has;
 }
@@ -2087,7 +2090,7 @@ function bkOpenEdit(b) {
   $('#be-found').hidden = true;
   $('#be-msg').textContent = '';
   $('#be-smsg').hidden = $('#be-search').hidden = !!b;
-  $('#be-smsg').textContent = 'A busca usa a Open Library e envia a ela só o termo digitado. Se preferir, preencha tudo à mão.';
+  $('#be-smsg').textContent = 'A busca consulta o Google Books e a Open Library, enviando só o termo digitado. Se preferir, preencha tudo à mão.';
   $('#be-find').disabled = false;
   $('#be-title').textContent = b ? 'Editar livro' : 'Adicionar livro';
   $('#be-start-lbl').textContent = b ? 'Página em que estava ao cadastrar' : 'Já estou na página (opcional)';
@@ -2136,12 +2139,12 @@ $('#be-search').onsubmit = async e => {
     const list = await api('GET', '/api/livros/busca?q=' + encodeURIComponent(q));
     if (req !== BK.req) return;
     BK.found = list;
-    msg.textContent = list.length ? 'Escolha a edição. O total de páginas é aproximado: confira com o seu exemplar.' : 'Nada encontrado. Preencha os dados à mão.';
-    box.innerHTML = list.map((f, i) => '<button type="button" data-i="' + i + '"><span class="bk-cover sm" aria-hidden="true"><span>' + esc(f.title) + '</span></span><span class="bk-info"><strong>' + esc(f.title) + '</strong><small class="note">' + esc([f.author, f.pages ? pag(f.pages) : ''].filter(Boolean).join(' · ')) + '</small></span></button>').join('');
+    msg.textContent = list.length ? 'Escolha a edição. Confira o total de páginas com o seu exemplar.' : 'Nada encontrado. Preencha os dados à mão.';
+    box.innerHTML = list.map((f, i) => '<button type="button" data-i="' + i + '"><span class="bk-cover sm" aria-hidden="true"><span>' + esc(f.title) + '</span></span><span class="bk-info"><strong>' + esc(f.title) + '</strong><small class="note">' + esc([f.author, f.edition, f.pages ? pag(f.pages) : ''].filter(Boolean).join(' · ')) + '</small></span></button>').join('');
     box.hidden = !list.length;
     box.querySelectorAll('button').forEach(b => {
       const f = list[+b.dataset.i];
-      if (f.cover) bkSetCover(b.querySelector('.bk-cover'), 'https://covers.openlibrary.org/b/id/' + f.cover + '-S.jpg');
+      if (f.cover) bkSetCover(b.querySelector('.bk-cover'), bkCatalogUrl(f.cover, true));
     });
   } catch (err) {
     if (req === BK.req) msg.textContent = err.message;
@@ -2157,7 +2160,7 @@ $('#be-found').onclick = e => {
   $('#be-author').value = f.author;
   $('#be-pages').value = f.pages || '';
   BK.isbn = f.isbn;
-  BK.cover = f.cover ? { ol: f.cover } : undefined;
+  BK.cover = f.cover || undefined;
   $('#be-found').hidden = true;
   bkFormCover();
   $('#be-pages').focus();

@@ -16,7 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `Dockerfile` copies `package.json`, `package-lock.json`, `server.js`, `db.js`, `public/` and `seed/`. New top-level runtime files need a `COPY` line.
 - `data/resultados.json`, `data/.auth-secret`, `node_modules/` and `.env` are gitignored.
 
-Config comes from `.env` (see `.env.example`): `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (default `google/gemini-2.5-flash`), `QUIZ_PERGUNTAS` (clamped 5–15), `PORT`, `HOST` (default `127.0.0.1`; `0.0.0.0` in containers), MySQL (`MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, or `MYSQL_URL` / `DATABASE_URL`, plus `MYSQL_SSL`), initial admin (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`), `AUTH_SECRET`, plus undocumented `OPENROUTER_BASE_URL`. `server.js` has its own tiny `.env` parser; real environment variables take precedence. Without an OpenRouter API key the app still works with existing texts; only AI generation is disabled. Restart after editing `.env` (`--watch` does not watch it).
+Config comes from `.env` (see `.env.example`): `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` (default `google/gemini-2.5-flash`), `QUIZ_PERGUNTAS` (clamped 5–15), `GOOGLE_BOOKS_API_KEY` (optional, book search), `PORT`, `HOST` (default `127.0.0.1`; `0.0.0.0` in containers), MySQL (`MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USER`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`, or `MYSQL_URL` / `DATABASE_URL`, plus `MYSQL_SSL`), initial admin (`ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`), `AUTH_SECRET`, plus undocumented `OPENROUTER_BASE_URL`. `server.js` has its own tiny `.env` parser; real environment variables take precedence. Without an OpenRouter API key the app still works with existing texts; only AI generation is disabled. Restart after editing `.env` (`--watch` does not watch it).
 
 ## Architecture
 
@@ -37,7 +37,7 @@ Config comes from `.env` (see `.env.example`): `OPENROUTER_API_KEY`, `OPENROUTER
 - A book's current page is never stored: it is always `books.start_page + SUM(reading_logs.pages)`. `start_page` (where the user was when registering the book) does not count toward the goal. Changes that depend on it go through `withBook()` (transaction + row lock).
 - `reading_logs.day` is the user's local date (`YYYY-MM-DD`) sent by the browser; read it with `DATE_FORMAT` to avoid timezone shifts. Weeks run Monday to Sunday.
 - The goal lives in `users.prefs.goal` (`{ period: 'dia' | 'semana', pages }`) and sums all books. The reading streak is separate from the exercise streak, and clearing results does not touch books.
-- Catalog search uses Open Library through the server. Covers are stored as blobs in `books.cover` (300 KB max) and need the auth header, so the client loads them with `fetch` + object URLs.
+- Catalog search runs through the server (`searchBooks()`): Google Books first when `GOOGLE_BOOKS_API_KEY` is set, Open Library as fallback and to fill a missing cover/page count on ISBN lookups. Catalog covers are referenced as `{ gb: volumeId }` or `{ ol: coverId }`, never by client-supplied URL. Covers are stored as blobs in `books.cover` (300 KB max) and need the auth header, so the client loads them with `fetch` + object URLs.
 
 ### API
 

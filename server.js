@@ -30,6 +30,7 @@ const API_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
 const MODEL = (process.env.OPENROUTER_MODEL || 'google/gemini-2.5-flash').trim();
 const BASE_URL = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
 const N_PERGUNTAS = Math.min(15, Math.max(5, Number(process.env.QUIZ_PERGUNTAS) || 10));
+const GBOOKS_KEY = (process.env.GOOGLE_BOOKS_API_KEY || '').trim();
 const HOST = (process.env.HOST || '127.0.0.1').trim();
 const TOKEN_TTL = 30 * 24 * 3600 * 1000; // 30 dias
 
@@ -410,7 +411,7 @@ function imageType(buf) {
 }
 
 /* Capa recebida no cadastro: undefined = não mexe, null = remove,
-   { data } = imagem enviada (data URL), { ol } = id numérico de capa da Open Library. */
+   { data } = imagem enviada (data URL), { gb } = id do volume no Google Books, { ol } = id numérico de capa da Open Library. */
 async function resolveCover(c) {
   if (c === undefined) return { set: false };
   if (c === null) return { set: true, buf: null, type: null };
@@ -422,13 +423,22 @@ async function resolveCover(c) {
     if (buf.length > MAX_COVER) throw httpErr(400, 'A imagem da capa é grande demais (limite de 300 KB).');
     return { set: true, buf, type };
   }
-  const id = Number(c.ol);
-  if (!Number.isInteger(id) || id < 1) throw httpErr(400, 'Capa inválida.');
-  for (const size of ['L', 'M']) {
+  let urls;
+  if (typeof c.gb === 'string' && /^[\w-]{6,24}$/.test(c.gb)) {
+    urls = ['&fife=w400', '&zoom=1'].map(s => 'https://books.google.com/books/content?id=' + c.gb + '&printsec=frontcover&img=1' + s);
+  } else if (Number.isInteger(Number(c.ol)) && Number(c.ol) > 0) {
+    urls = ['L', 'M'].map(s => 'https://covers.openlibrary.org/b/id/' + Number(c.ol) + '-' + s + '.jpg?default=false');
+  } else throw httpErr(400, 'Capa inválida.');
+  for (const url of urls) {
     try {
-      const r = await fetch('https://covers.openlibrary.org/b/id/' + id + '-' + size + '.jpg?default=false', { signal: AbortSignal.timeout(10000), headers: OL_HEADERS });
+      const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: OL_HEADERS });
       if (!r.ok) continue;
       const buf = Buffer.from(await r.arrayBuffer()), type = imageType(buf);
+      if (type === 'image/png' && c.gb) {
+        // no tamanho grande, o Google às vezes devolve um recorte deitado ou o aviso "sem imagem" (575 px)
+        const w = buf.readUInt32BE(16), h = buf.readUInt32BE(20);
+        if (w > 400 || h < w) continue;
+      }
       if (type && buf.length <= MAX_COVER) return { set: true, buf, type };
     } catch (e) { /* tenta o tamanho menor */ }
   }
@@ -445,32 +455,69 @@ function uniqueNames(list) {
 }
 
 const OL_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; book-search)' };
+async function getJson(url, headers) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { ...OL_HEADERS, ...headers } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+
+/* Google Books primeiro (se houver chave); a Open Library entra quando ele falha,
+   não acha nada ou, na busca por ISBN, não traz a capa ou o total de páginas. */
 async function searchBooks(q) {
-  const get = async url => {
-    const r = await fetch(url, { signal: AbortSignal.timeout(12000), headers: OL_HEADERS });
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
-  };
   const isbn = cleanIsbn(q);
+  let list = [];
+  if (GBOOKS_KEY) {
+    try { list = await searchGoogle(q, isbn); }
+    catch (e) { console.warn('Google Books indisponível, usando a Open Library: ' + e.message); }
+  }
+  if (!list.length) return searchOpenLibrary(isbn || q, isbn);
+  if (isbn && (!list[0].cover || !list[0].pages)) {
+    const alt = (await searchOpenLibrary(isbn, isbn).catch(() => []))[0];
+    if (alt) list[0] = { ...list[0], cover: list[0].cover || alt.cover, pages: list[0].pages || alt.pages };
+  }
+  return list;
+}
+
+async function searchGoogle(q, isbn) {
+  // country é necessário quando o Google não consegue localizar o IP do servidor
+  const params = new URLSearchParams({ q: isbn ? 'isbn:' + isbn : q, maxResults: '10', printType: 'books', country: 'BR', fields: 'items(id,volumeInfo(title,authors,pageCount,publisher,publishedDate,industryIdentifiers,imageLinks/thumbnail))' });
+  const data = await getJson('https://www.googleapis.com/books/v1/volumes?' + params, { 'X-Goog-Api-Key': GBOOKS_KEY });
+  return (Array.isArray(data.items) ? data.items : []).filter(i => i.volumeInfo && i.volumeInfo.title).map(i => {
+    const v = i.volumeInfo, ids = v.industryIdentifiers || [];
+    const id13 = ids.find(x => x.type === 'ISBN_13') || ids.find(x => x.type === 'ISBN_10');
+    return {
+      title: String(v.title).trim().slice(0, 200),
+      author: uniqueNames(v.authors).slice(0, 2).join(', ').slice(0, 200),
+      pages: Number(v.pageCount) || null,
+      edition: [v.publisher, String(v.publishedDate || '').slice(0, 4)].filter(Boolean).join(', ').slice(0, 120),
+      cover: v.imageLinks ? { gb: i.id } : null,
+      isbn: isbn || cleanIsbn(id13 && id13.identifier) || ''
+    };
+  });
+}
+
+async function searchOpenLibrary(term, isbn) {
   const params = new URLSearchParams({ limit: '8', lang: 'pt', fields: 'key,title,author_name,cover_i,number_of_pages_median,editions,editions.title,editions.cover_i' });
-  params.set(isbn ? 'isbn' : 'q', isbn || q);
+  params.set(isbn ? 'isbn' : 'q', term);
   let data, edition;
   try {
     [data, edition] = await Promise.all([
-      get('https://openlibrary.org/search.json?' + params),
-      isbn ? get('https://openlibrary.org/isbn/' + isbn + '.json').catch(() => null) : null
+      getJson('https://openlibrary.org/search.json?' + params),
+      isbn ? getJson('https://openlibrary.org/isbn/' + isbn + '.json').catch(() => null) : null
     ]);
   } catch (e) {
     throw httpErr(502, 'O catálogo de livros não respondeu. Tente de novo ou preencha os dados manualmente.');
   }
   return (Array.isArray(data && data.docs) ? data.docs : []).filter(d => d && d.title).map(d => {
     const ed = (d.editions && d.editions.docs && d.editions.docs[0]) || {};
+    const ol = Number(ed.cover_i) || Number(d.cover_i);
     const exact = Number(edition && edition.number_of_pages) || 0;
     return {
       title: String(ed.title || d.title).trim().slice(0, 200),
       author: uniqueNames(d.author_name).slice(0, 2).join(', ').slice(0, 200),
       pages: exact || Number(d.number_of_pages_median) || null,
-      cover: Number(ed.cover_i) || Number(d.cover_i) || null,
+      edition: '',
+      cover: ol > 0 ? { ol } : null,
       isbn: isbn || ''
     };
   });
@@ -953,6 +1000,7 @@ async function main() {
   server.listen(PORT, HOST, () => {
     console.log('Sacada rodando em http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + PORT);
     console.log('Persistência MySQL conectada. Acesso restrito a usuários cadastrados.');
+    console.log(GBOOKS_KEY ? 'Busca de livros: Google Books, com a Open Library como reserva.' : 'Busca de livros: Open Library (GOOGLE_BOOKS_API_KEY vazia no .env).');
     console.log(API_KEY ? 'OpenRouter configurada. Modelo: ' + MODEL : 'OPENROUTER_API_KEY vazia no .env: geração de textos e questionários desativada.');
   });
 }

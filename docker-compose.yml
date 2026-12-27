@@ -35,6 +35,7 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@sacada.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-troque-esta-senha}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
       OPENROUTER_MODEL: ${OPENROUTER_MODEL:-google/gemini-2.5-flash}
       QUIZ_PERGUNTAS: ${QUIZ_PERGUNTAS:-10}
       AUTH_SECRET: ${AUTH_SECRET:-}
