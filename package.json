@@ -10,7 +10,10 @@
     "start:dev": "node --watch server.js"
   },
   "dependencies": {
-    "mysql2": "^3.11.5"
+    "mysql2": "3.25.0",
+    "web-push": "^3.6.7"
   },
-  "engines": { "node": ">=18" }
+  "engines": {
+    "node": ">=18"
+  }
 }

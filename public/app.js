@@ -222,7 +222,7 @@ function logout(msg) {
   $('#nav-users').hidden = true;
   $('#lg-shared-wrap').hidden = true;
   $('#la-shared-wrap').hidden = true;
-  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help', '#bk-edit', '#bk-log', '#bk-goalm', '#pwa-ios'].forEach(sel => {
+  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help', '#bk-edit', '#bk-log', '#bk-goalm', '#pwa-ios', '#notif'].forEach(sel => {
     try { const d = $(sel); if (d && d.open) d.close(); } catch (e) {}
   });
   stopAllExercises();
@@ -3456,6 +3456,7 @@ async function start() {
   applyTargets();
   route();
   hideSplash();
+  ntSync();
 }
 
 $('#lg-form').onsubmit = async e => {
@@ -3490,7 +3491,7 @@ $('#lg-form').onsubmit = async e => {
   }
 };
 
-$('#logout').onclick = () => logout('');
+$('#logout').onclick = () => { ntForget(); logout(''); };
 
 /* ---------- aplicativo instalável (PWA) ---------- */
 const PWA = { prompt: null, reload: false, checked: 0 };
@@ -3537,6 +3538,142 @@ if ('serviceWorker' in navigator) {
       reg.update().catch(() => {});
     });
   }).catch(() => {});
+}
+
+/* ---------- lembretes por notificação ---------- */
+const ntPrefs = () => (USER && USER.prefs && USER.prefs.notif) || {};
+const ntAnyOn = n => !!((n.leitura && n.leitura.on) || (n.treino && n.treino.on));
+const ntTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+function ntSupport() {
+  if (IS_IOS && !STANDALONE) return 'No iPhone e no iPad, instale o app primeiro (menu, Instalar app) e ative os lembretes por ele.';
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'Este navegador não recebe notificações, ou o site não está em HTTPS.';
+  if (Notification.permission === 'denied') return 'As notificações do Sacada estão bloqueadas. Libere nas configurações do navegador ou do aparelho e volte aqui.';
+  return '';
+}
+async function ntSub() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+const ntB64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/* Inscreve este aparelho (a permissão já precisa estar concedida). */
+async function ntSubscribe() {
+  const { publicKey } = await api('GET', '/api/push');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  // inscrição feita com outra chave do servidor não serve mais
+  if (sub && sub.options.applicationServerKey && ntB64(sub.options.applicationServerKey) !== publicKey) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
+  await api('POST', '/api/push/aparelho', sub.toJSON());
+  store.set('push_off', false);
+  return sub;
+}
+
+/* Ao abrir: renova a inscrição de quem já autorizou e, no app instalado, faz o convite uma única vez. */
+async function ntSync() {
+  if (!USER || ntSupport()) return;
+  const n = ntPrefs();
+  if (Notification.permission === 'granted') {
+    if (!ntAnyOn(n) || store.get('push_off', false)) return;
+    try {
+      await ntSubscribe();
+      if (n.tz !== ntTz()) queuePrefsSync({ notif: { tz: ntTz() } });
+    } catch (e) { /* tenta de novo na próxima abertura */ }
+  } else if (STANDALONE && !store.get('push_ask', false)) {
+    store.set('push_ask', true);
+    toast('Quer receber lembretes de leitura e treino?', { actionLabel: 'Ativar', sticky: true, onAction: () => ntOpen(true) });
+  }
+}
+
+/* Ao sair da conta, este aparelho deixa de receber os lembretes dela. */
+async function ntForget() {
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, authHeaders());
+  try {
+    const sub = await ntSub();
+    if (sub) await fetch('/api/push/aparelho', { method: 'DELETE', headers, body: JSON.stringify({ endpoint: sub.endpoint }) });
+  } catch (e) {}
+}
+
+async function ntState() {
+  const why = ntSupport();
+  let on = false;
+  try { on = !why && Notification.permission === 'granted' && !store.get('push_off', false) && !!(await ntSub()); } catch (e) {}
+  $('#nt-state').textContent = why || (on ? 'Este aparelho está recebendo notificações.' : 'Ao salvar, o navegador vai pedir sua autorização para este aparelho.');
+  $('#nt-test').hidden = $('#nt-off').hidden = !on;
+}
+function ntOpen(suggest) {
+  const n = ntPrefs();
+  $('#nt-leitura').checked = suggest === true || !!(n.leitura && n.leitura.on);
+  $('#nt-treino').checked = suggest === true || !!(n.treino && n.treino.on);
+  $('#nt-leitura-t').value = (n.leitura && n.leitura.time) || '21:00';
+  $('#nt-treino-t').value = (n.treino && n.treino.time) || '19:00';
+  $('#nt-msg').textContent = '';
+  openDrawer(false);
+  ntState();
+  $('#notif').showModal();
+}
+$('#open-notif').onclick = () => ntOpen();
+$('#nt-cancel').onclick = () => $('#notif').close();
+$('#nt-form').onsubmit = async e => {
+  e.preventDefault();
+  const btn = $('#nt-save'), msg = $('#nt-msg');
+  if (btn.disabled) return;
+  const notif = {
+    tz: ntTz(),
+    leitura: { on: $('#nt-leitura').checked, time: $('#nt-leitura-t').value },
+    treino: { on: $('#nt-treino').checked, time: $('#nt-treino-t').value }
+  };
+  btn.disabled = true;
+  msg.textContent = '';
+  try {
+    if (ntAnyOn(notif)) {
+      const why = ntSupport();
+      if (why) throw new Error(why);
+      // precisa ser a primeira espera: o navegador só mostra o pedido logo após o toque
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') throw new Error(perm === 'denied' ? ntSupport() : 'Para receber os lembretes, toque em Salvar de novo e permita as notificações.');
+      try { await ntSubscribe(); }
+      catch (err) {
+        if (err.auth) return;
+        throw err instanceof DOMException ? new Error('O navegador não conseguiu ativar as notificações neste aparelho. Verifique a conexão e tente de novo.') : err;
+      }
+    }
+    const r = await api('PATCH', '/api/me/prefs', { notif });
+    if (USER) USER.prefs = r.prefs;
+    $('#notif').close();
+    toast(ntAnyOn(notif) ? 'Lembretes salvos.' : 'Lembretes desligados.', { type: 'ok' });
+  } catch (err) {
+    msg.textContent = err.message;
+    ntState();
+  } finally { btn.disabled = false; }
+};
+$('#nt-test').onclick = async () => {
+  $('#nt-msg').textContent = '';
+  $('#nt-test').disabled = true;
+  try {
+    const sub = await ntSubscribe();
+    await api('POST', '/api/push/teste', { endpoint: sub.endpoint });
+    $('#nt-state').textContent = 'Teste enviado. A notificação deve chegar em alguns segundos.';
+  } catch (err) { $('#nt-msg').textContent = err.message; }
+  finally { $('#nt-test').disabled = false; }
+};
+$('#nt-off').onclick = async () => {
+  $('#nt-msg').textContent = '';
+  try {
+    const sub = await ntSub();
+    if (sub) {
+      await api('DELETE', '/api/push/aparelho', { endpoint: sub.endpoint });
+      await sub.unsubscribe();
+    }
+    store.set('push_off', true);
+  } catch (err) { $('#nt-msg').textContent = err.message; }
+  ntState();
+};
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data && typeof e.data.ir === 'string' && !$('dialog[open]')) location.hash = e.data.ir || '#inicio';
+  });
 }
 
 const syncOnline = () => { $('#off-bar').hidden = navigator.onLine; };

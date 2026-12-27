@@ -384,7 +384,7 @@ p { margin: 0; }
   border-color: transparent;
   box-shadow: none;
 }
-.sb-logout:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--surface)); }
+#logout:hover { color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, var(--surface)); }
 
 .sb-user {
   display: flex;
@@ -685,6 +685,7 @@ body.is-playing:not(.focus-mode) .shortcuts:hover {
 .ctl input[type=password],
 .ctl input[type=number],
 .ctl input[type=date],
+.ctl input[type=time],
 textarea {
   font: inherit;
   font-size: 14px;
@@ -2220,6 +2221,10 @@ body.booting #login { display: none; }
 @keyframes sp-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 /* ---------- Uso como aplicativo ---------- */
+.nt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nt-row .chk { flex: 1; }
+.nt-row input[type=time] { width: 118px; }
+.nt-dev { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
 .off-bar { padding: 8px 16px; text-align: center; font-size: 13.5px; background: var(--primary); color: var(--primary-ink); }
 @media (display-mode: standalone) {
   body { overscroll-behavior-y: none; }

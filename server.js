@@ -24,6 +24,7 @@ const ROOT = __dirname;
 })();
 
 const { initDb, hashPassword, verifyPassword, parseJsonCol, EMAIL_RE } = require('./db');
+const { createPush, cleanNotif } = require('./push');
 
 const PORT = Number(process.env.PORT) || 3000;
 const API_KEY = (process.env.OPENROUTER_API_KEY || '').trim();
@@ -37,6 +38,7 @@ const TOKEN_TTL = 30 * 24 * 3600 * 1000; // 30 dias
 const VALID_EX = new Set(['teste', 'guia', 'rsvp', 'schulte', 'flash', 'periferia', 'busca', 'treino']);
 
 let DB = null;
+let PUSH = null;
 
 /* ---------- autenticação multiusuário ----------
    Token = uid.tokenVersion.exp36.hmac assinado com DB.authSecret.
@@ -195,6 +197,7 @@ function sanitizePrefs(input, current) {
     out.tr_lvl = lvls;
   }
   if (typeof input.tr_help === 'boolean') out.tr_help = input.tr_help;
+  if (input.notif && typeof input.notif === 'object') out.notif = cleanNotif(input.notif, out.notif);
   if (input.goal === null) delete out.goal;
   else if (input.goal && typeof input.goal === 'object') {
     const pages = Math.round(Number(input.goal.pages));
@@ -742,6 +745,21 @@ async function api(req, res, url) {
 
   if (p === '/api/status' && m === 'GET') return send(res, 200, { configured: !!API_KEY, model: MODEL, perguntas: N_PERGUNTAS });
 
+  /* ---------- notificações ---------- */
+  if (p === '/api/push' && m === 'GET') return send(res, 200, { publicKey: PUSH.publicKey });
+  if (p === '/api/push/aparelho' && m === 'POST') {
+    if (!(await PUSH.save(user.id, await readBody(req)))) throw httpErr(400, 'Este navegador usa um serviço de notificações não reconhecido.');
+    return send(res, 201, { ok: true });
+  }
+  if (p === '/api/push/aparelho' && m === 'DELETE') {
+    await PUSH.remove(user.id, (await readBody(req)).endpoint);
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/push/teste' && m === 'POST') {
+    if (!(await PUSH.test(user.id, (await readBody(req)).endpoint))) throw httpErr(502, 'Não foi possível enviar a notificação de teste. Salve os lembretes de novo e repita.');
+    return send(res, 200, { ok: true });
+  }
+
   /* ---------- resultados do usuário ---------- */
   if (p === '/api/resultados') {
     if (m === 'GET') {
@@ -1017,6 +1035,8 @@ server.on('error', e => {
 
 async function main() {
   DB = await initDb({ rootDir: ROOT });
+  PUSH = await createPush(DB.pool);
+  PUSH.start();
   server.listen(PORT, HOST, () => {
     console.log('Sacada rodando em http://' + (HOST === '0.0.0.0' ? 'localhost' : HOST) + ':' + PORT);
     console.log('Persistência MySQL conectada. Acesso restrito a usuários cadastrados.');

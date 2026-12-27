@@ -10,6 +10,7 @@ Um servidor Node persiste usuários, preferências, textos e resultados em **MyS
 - **Textos compartilhados + privados:** todos os usuários acessam os textos base (e textos que o administrador marcar como compartilhados), além de poderem criar/gerar textos próprios.
 - **Livros e meta de leitura (`#livros`):** cada usuário cadastra os livros que está lendo (com capa e total de páginas), registra as páginas do dia e define uma meta diária ou semanal, acompanhada no Dashboard. A página também conta os livros lidos no ano, pela data de conclusão. A busca por título ou ISBN consulta o Google Books (com `GOOGLE_BOOKS_API_KEY`) e usa a [Open Library](https://openlibrary.org), que não exige chave, como reserva; só o termo buscado é enviado.
 - **Aplicativo instalável (PWA):** pelo botão "Instalar app" no menu, o Sacada vira um aplicativo no celular ou no computador, com ícone, tela de abertura e atalhos. Exige HTTPS (ou `localhost`). A interface abre sem internet, mas os dados precisam de conexão.
+- **Lembretes:** cada usuário escolhe, em "Lembretes" no menu, os horários para ser avisado de registrar a leitura e de fazer os exercícios. O navegador pede autorização, e o lembrete só é enviado se a atividade ainda não foi feita no dia. Exige HTTPS; no iPhone, o app precisa estar instalado (iOS 16.4+).
 - **Painel administrativo (`#usuarios`):** administradores podem cadastrar novos usuários, editar dados, redefinir senhas, ativar/desativar contas e excluir usuários.
 
 ## Como rodar localmente
@@ -64,6 +65,7 @@ Na primeira execução com o banco vazio, o sistema cria as tabelas automaticame
 | `OPENROUTER_API_KEY` | vazio | Chave da OpenRouter. Lida só pelo servidor. |
 | `OPENROUTER_MODEL` | `google/gemini-2.5-flash` | Modelo que escreve textos e perguntas. |
 | `GOOGLE_BOOKS_API_KEY` | vazio | Chave da Books API (Google Cloud) para a busca de livros. Sem ela, usa só a Open Library. |
+| `VAPID_SUBJECT` | `mailto:contato@example.com` | Contato (`mailto:` ou `https:`) enviado aos serviços de notificação. As chaves são geradas e salvas no MySQL. |
 | `QUIZ_PERGUNTAS` | `10` | Tamanho do banco de perguntas por texto (5 a 15). |
 | `PORT` | `3000` | Porta local. |
 | `HOST` | `127.0.0.1` | Endereço de escuta. Em Docker/Coolify use `0.0.0.0`. |
@@ -71,6 +73,7 @@ Na primeira execução com o banco vazio, o sistema cria as tabelas automaticame
 ## Estrutura
 
 - `db.js` — conexão MySQL, schema automático, hash de senhas (`scrypt`), bootstrap do admin e importação inicial
+- `push.js` — lembretes por notificação push (chaves, aparelhos inscritos e envio nos horários)
 - `server.js` — servidor HTTP, autenticação multiusuário, API REST e integração com a OpenRouter
 - `public/index.html`, `public/styles.css`, `public/app.js` — aplicação web (HTML, CSS e JS sem framework)
 - `seed/textos.json` — textos iniciais compartilhados
@@ -84,4 +87,5 @@ Na primeira execução com o banco vazio, o sistema cria as tabelas automaticame
 - `GET | POST /api/textos` · `DELETE /api/textos/:id` · `POST /api/textos/gerar` · `POST /api/textos/:id/questionario`
 - `GET | POST | DELETE /api/resultados`
 - `GET | POST /api/livros` · `PATCH | DELETE /api/livros/:id` · `GET /api/livros/busca?q=` · `GET /api/livros/:id/capa` · `POST /api/livros/:id/leituras` · `DELETE /api/leituras/:id`
+- `GET /api/push` · `POST | DELETE /api/push/aparelho` · `POST /api/push/teste`
 - `GET | POST /api/admin/users` · `PATCH | DELETE /api/admin/users/:id` (somente admin)

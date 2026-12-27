@@ -145,6 +145,10 @@ document.getElementById('sp-retry').onclick=function(){location.reload()}</scrip
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
         </button>
       </div>
+      <button class="btn sb-logout" id="open-notif" type="button" title="Lembretes e notificações">
+        <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+        <span class="sb-txt">Lembretes</span>
+      </button>
       <button class="btn sb-logout" id="pwa-install" type="button" title="Instalar o aplicativo" hidden>
         <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>
         <span class="sb-txt">Instalar app</span>
@@ -1168,6 +1172,39 @@ document.getElementById('sp-retry').onclick=function(){location.reload()}</scrip
     <div class="modal-f">
       <button class="btn" id="pw-cancel" type="button">Cancelar</button>
       <button class="btn primary" id="pw-submit" type="submit">Atualizar senha</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- MODAL LEMBRETES -->
+<dialog class="modal bk-narrow" id="notif" aria-labelledby="nt-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="nt-title">Lembretes</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <form id="nt-form">
+    <div class="modal-b">
+      <p class="note">Receba uma notificação no horário escolhido. Se você já tiver feito no dia, o lembrete não é enviado.</p>
+      <div class="nt-row">
+        <label class="ctl chk"><input type="checkbox" id="nt-leitura">Registrar a leitura do dia</label>
+        <label class="ctl"><input type="time" id="nt-leitura-t" aria-label="Horário do lembrete de leitura" required></label>
+      </div>
+      <div class="nt-row">
+        <label class="ctl chk"><input type="checkbox" id="nt-treino">Fazer os exercícios</label>
+        <label class="ctl"><input type="time" id="nt-treino-t" aria-label="Horário do lembrete de exercícios" required></label>
+      </div>
+      <div class="nt-dev">
+        <p class="note" id="nt-state" role="status"></p>
+        <div class="row">
+          <button class="btn sm" id="nt-test" type="button">Enviar teste</button>
+          <button class="btn sm ghost" id="nt-off" type="button">Desativar neste aparelho</button>
+        </div>
+      </div>
+      <p class="fb no" id="nt-msg" role="alert"></p>
+    </div>
+    <div class="modal-f">
+      <button class="btn" id="nt-cancel" type="button">Cancelar</button>
+      <button class="btn primary" id="nt-save" type="submit">Salvar</button>
     </div>
   </form>
 </dialog>

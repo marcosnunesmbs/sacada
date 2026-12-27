@@ -172,6 +172,30 @@ async function ensureSchema(pool) {
   `);
 
   await migrateFinishedDay(pool);
+
+  // aparelhos que aceitaram notificações e lembretes já enviados (um por tipo e dia)
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS push_subs (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      endpoint_hash CHAR(64) NOT NULL UNIQUE,
+      endpoint VARCHAR(1000) NOT NULL,
+      p256dh VARCHAR(120) NOT NULL,
+      auth VARCHAR(40) NOT NULL,
+      created_at BIGINT NOT NULL,
+      INDEX idx_push_user (user_id),
+      CONSTRAINT fk_push_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS reminder_log (
+      user_id INT UNSIGNED NOT NULL,
+      kind VARCHAR(16) NOT NULL,
+      day DATE NOT NULL,
+      PRIMARY KEY (user_id, kind, day),
+      CONSTRAINT fk_reminder_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
 /* A 1ª versão de books guardava a conclusão como instante (finished_at). Agora é um dia do calendário
