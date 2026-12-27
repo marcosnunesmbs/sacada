@@ -8,6 +8,7 @@ Um servidor Node persiste usuários, preferências, textos e resultados em **MyS
 - **Sistema fechado:** apenas usuários cadastrados pelo administrador (ou o administrador inicial configurado no `.env`) podem entrar com e-mail e senha.
 - **Dados por usuário:** cada conta mantém seu próprio histórico de resultados, estatísticas, sequência diária, preferências de leitura e textos privados.
 - **Textos compartilhados + privados:** todos os usuários acessam os textos base (e textos que o administrador marcar como compartilhados), além de poderem criar/gerar textos próprios.
+- **Livros e meta de leitura (`#livros`):** cada usuário cadastra os livros que está lendo (com capa e total de páginas), registra as páginas do dia e define uma meta diária ou semanal, acompanhada no Dashboard. A busca por título ou ISBN consulta a [Open Library](https://openlibrary.org), sem chave de API; só o termo buscado é enviado.
 - **Painel administrativo (`#usuarios`):** administradores podem cadastrar novos usuários, editar dados, redefinir senhas, ativar/desativar contas e excluir usuários.
 
 ## Como rodar localmente
@@ -80,4 +81,5 @@ Na primeira execução com o banco vazio, o sistema cria as tabelas automaticame
 - `GET /api/status`
 - `GET | POST /api/textos` · `DELETE /api/textos/:id` · `POST /api/textos/gerar` · `POST /api/textos/:id/questionario`
 - `GET | POST | DELETE /api/resultados`
+- `GET | POST /api/livros` · `PATCH | DELETE /api/livros/:id` · `GET /api/livros/busca?q=` · `GET /api/livros/:id/capa` · `POST /api/livros/:id/leituras` · `DELETE /api/leituras/:id`
 - `GET | POST /api/admin/users` · `PATCH | DELETE /api/admin/users/:id` (somente admin)

@@ -78,6 +78,7 @@
       <div class="nav-group">
         <span class="nav-group-label">Visão geral</span>
         <a class="nav-link" href="#inicio" title="Dashboard"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg><span class="sb-txt">Dashboard</span><span class="nav-done" aria-hidden="true"></span></a>
+        <a class="nav-link" href="#livros" title="Livros e meta de leitura"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 3a2 2 0 0 1 2 2v16l-7-4-7 4V5a2 2 0 0 1 2-2Z"/></svg><span class="sb-txt">Livros</span><span class="nav-done" aria-hidden="true"></span></a>
         <a class="nav-link" href="#biblioteca" title="Biblioteca de textos"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg><span class="sb-txt">Biblioteca</span><span class="nav-done" aria-hidden="true"></span></a>
         <a class="nav-link" href="#historico" title="Histórico de resultados"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg><span class="sb-txt">Histórico</span><span class="nav-done" aria-hidden="true"></span></a>
         <a class="nav-link" href="#fundamentos" title="Fundamentos da leitura"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg><span class="sb-txt">Fundamentos</span><span class="nav-done" aria-hidden="true"></span></a>
@@ -196,6 +197,8 @@
             <small>dias seguidos de treino</small>
           </div>
         </div>
+
+        <div class="bk-dash" id="dash-read" hidden></div>
 
         <div class="two">
           <div>
@@ -631,6 +634,34 @@
         </div>
       </section>
 
+      <!-- LIVROS -->
+      <section class="view" id="v-livros" hidden>
+        <div class="view-head">
+          <div class="view-head-txt">
+            <h1>Livros</h1>
+            <p class="lead">Cadastre o que está lendo, registre as páginas de cada dia e acompanhe sua meta de leitura.</p>
+          </div>
+          <div class="view-acts">
+            <button class="btn accent" type="button" data-bk="new">+ Adicionar livro</button>
+            <button class="btn" type="button" data-bk="goal">Definir meta</button>
+          </div>
+        </div>
+
+        <div class="panel" id="bk-goal"></div>
+
+        <div class="lb-toolbar">
+          <div class="seg-tabs" id="bk-filter" role="group" aria-label="Filtrar livros">
+            <button type="button" data-f="lendo" aria-selected="true">Lendo</button>
+            <button type="button" data-f="quero" aria-selected="false">Quero ler</button>
+            <button type="button" data-f="concluido" aria-selected="false">Concluídos</button>
+          </div>
+        </div>
+        <div class="bk-grid" id="bk-grid"></div>
+
+        <h2 class="hs-sub">Últimos registros</h2>
+        <div class="tablewrap"><table id="bk-logs"></table></div>
+      </section>
+
       <!-- BIBLIOTECA -->
       <section class="view" id="v-biblioteca" hidden>
         <div class="view-head">
@@ -895,6 +926,91 @@
     <button class="btn" id="lp-close" type="button">Fechar</button>
     <button class="btn primary" id="lp-test" type="button">Testar este texto</button>
   </div>
+</dialog>
+
+<!-- MODAL LIVRO -->
+<dialog class="modal" id="bk-edit" aria-labelledby="be-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="be-title">Adicionar livro</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <div class="modal-b">
+    <form class="bk-search" id="be-search">
+      <label class="ctl">Buscar no catálogo por título ou ISBN<input type="search" id="be-q" maxlength="120" placeholder="ex.: Dom Casmurro"></label>
+      <button class="btn" id="be-find" type="submit">Buscar</button>
+    </form>
+    <p class="note" id="be-smsg" role="status">A busca usa a Open Library e envia a ela só o termo digitado. Se preferir, preencha tudo à mão.</p>
+    <div class="bk-found" id="be-found" hidden></div>
+
+    <form id="be-form" class="bk-form">
+      <div class="bk-form-cover">
+        <div class="bk-cover lg" id="be-cover"></div>
+        <label class="btn sm bk-file">Enviar capa<input type="file" id="be-file" accept="image/*"></label>
+        <button class="btn sm ghost" id="be-nocover" type="button">Remover capa</button>
+      </div>
+      <div class="bk-form-fields">
+        <label class="ctl">Título<input type="text" id="be-name" maxlength="200" required></label>
+        <label class="ctl">Autor<input type="text" id="be-author" maxlength="200"></label>
+        <div class="bk-form-row">
+          <label class="ctl">Total de páginas<input type="number" id="be-pages" min="1" max="20000" step="1" inputmode="numeric" required></label>
+          <label class="ctl">Situação<select id="be-status"><option value="lendo">Lendo</option><option value="quero">Quero ler</option><option value="concluido">Concluído</option></select></label>
+        </div>
+        <label class="ctl" id="be-start-wrap"><span id="be-start-lbl">Já estou na página (opcional)</span><input type="number" id="be-start" min="0" max="20000" step="1" inputmode="numeric" placeholder="0"></label>
+        <p class="note">O que você leu antes de cadastrar conta no progresso do livro, mas não na meta.</p>
+      </div>
+    </form>
+    <p class="fb no" id="be-msg" role="alert"></p>
+  </div>
+  <div class="modal-f">
+    <button class="btn" type="button" data-close>Cancelar</button>
+    <button class="btn primary" id="be-save" type="submit" form="be-form">Salvar livro</button>
+  </div>
+</dialog>
+
+<!-- MODAL REGISTRAR LEITURA -->
+<dialog class="modal bk-narrow" id="bk-log" aria-labelledby="bl-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="bl-title">Registrar leitura</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <form id="bl-form">
+    <div class="modal-b">
+      <p class="note" id="bl-book"></p>
+      <div class="bk-form-row">
+        <label class="ctl">Informar<select id="bl-mode"><option value="page">Página em que parei</option><option value="pages">Quantas páginas li</option></select></label>
+        <label class="ctl">Número<input type="number" id="bl-n" min="1" step="1" inputmode="numeric" required></label>
+      </div>
+      <label class="ctl">Dia da leitura<input type="date" id="bl-day" required></label>
+      <p class="fb no" id="bl-msg" role="alert"></p>
+    </div>
+    <div class="modal-f">
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" id="bl-save" type="submit">Registrar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- MODAL META DE LEITURA -->
+<dialog class="modal bk-narrow" id="bk-goalm" aria-labelledby="bg-title">
+  <form method="dialog" class="modal-h">
+    <h2 id="bg-title">Meta de leitura</h2>
+    <button class="btn sm modal-x" value="close" aria-label="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+  </form>
+  <form id="bg-form">
+    <div class="modal-b">
+      <div class="bk-form-row">
+        <label class="ctl">Páginas<input type="number" id="bg-pages" min="1" max="5000" step="1" inputmode="numeric" required></label>
+        <label class="ctl">Período<select id="bg-period"><option value="dia">Por dia</option><option value="semana">Por semana</option></select></label>
+      </div>
+      <p class="note">A meta soma as páginas de todos os livros. A semana vai de segunda a domingo.</p>
+      <p class="fb no" id="bg-msg" role="alert"></p>
+    </div>
+    <div class="modal-f">
+      <button class="btn danger" id="bg-del" type="button">Remover meta</button>
+      <button class="btn" type="button" data-close>Cancelar</button>
+      <button class="btn primary" id="bg-save" type="submit">Salvar meta</button>
+    </div>
+  </form>
 </dialog>
 
 <!-- MODAL EDITAR USUÁRIO -->

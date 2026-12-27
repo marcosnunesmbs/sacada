@@ -133,6 +133,43 @@ async function ensureSchema(pool) {
       CONSTRAINT fk_results_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  // a página atual do livro não é gravada: é sempre start_page + soma de reading_logs.pages
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS books (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      title VARCHAR(200) NOT NULL,
+      author VARCHAR(200) NOT NULL DEFAULT '',
+      isbn VARCHAR(13) NULL,
+      pages INT UNSIGNED NOT NULL,
+      start_page INT UNSIGNED NOT NULL DEFAULT 0,
+      status ENUM('lendo','quero','concluido') NOT NULL DEFAULT 'lendo',
+      cover MEDIUMBLOB NULL,
+      cover_type VARCHAR(20) NULL,
+      cover_v BIGINT NOT NULL DEFAULT 0,
+      created_at BIGINT NOT NULL,
+      updated_at BIGINT NOT NULL,
+      finished_at BIGINT NULL,
+      INDEX idx_books_user (user_id, status),
+      CONSTRAINT fk_books_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS reading_logs (
+      id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+      user_id INT UNSIGNED NOT NULL,
+      book_id INT UNSIGNED NOT NULL,
+      day DATE NOT NULL,
+      pages INT UNSIGNED NOT NULL,
+      t BIGINT NOT NULL,
+      INDEX idx_rlogs_user_day (user_id, day),
+      INDEX idx_rlogs_book (book_id),
+      CONSTRAINT fk_rlogs_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+      CONSTRAINT fk_rlogs_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
 }
 
 async function ensureAuthSecret(pool) {

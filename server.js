@@ -194,6 +194,11 @@ function sanitizePrefs(input, current) {
     out.tr_lvl = lvls;
   }
   if (typeof input.tr_help === 'boolean') out.tr_help = input.tr_help;
+  if (input.goal === null) delete out.goal;
+  else if (input.goal && typeof input.goal === 'object') {
+    const pages = Math.round(Number(input.goal.pages));
+    if (['dia', 'semana'].includes(input.goal.period) && pages >= 1 && pages <= 5000) out.goal = { period: input.goal.period, pages };
+  }
   return out;
 }
 
@@ -308,6 +313,271 @@ Formato da resposta:
   const title = String(r.titulo || '').trim().slice(0, 120), body = cleanBody(r.texto);
   if (!title || countWords(body) < 80) throw httpErr(502, 'O modelo devolveu um texto curto demais ou sem título. Tente de novo.');
   return { title, body };
+}
+
+/* ---------- livros e registro de leitura ---------- */
+const BOOK_STATUS = new Set(['lendo', 'quero', 'concluido']);
+const MAX_PAGES = 20000;
+const MAX_COVER = 300 * 1024;
+const BOOK_COLS = `b.id, b.title, b.author, b.isbn, b.pages, b.start_page, b.status, b.cover IS NOT NULL AS has_cover, b.cover_v, b.created_at, b.finished_at,
+  (SELECT COALESCE(SUM(l.pages), 0) FROM reading_logs l WHERE l.book_id = b.id) AS read_pages,
+  (SELECT MAX(l.t) FROM reading_logs l WHERE l.book_id = b.id) AS last_t`;
+
+function rowToBook(r) {
+  return {
+    id: Number(r.id),
+    title: r.title,
+    author: r.author,
+    isbn: r.isbn || '',
+    pages: Number(r.pages),
+    startPage: Number(r.start_page),
+    page: Number(r.start_page) + Number(r.read_pages),
+    status: r.status,
+    coverV: Number(r.has_cover) ? Number(r.cover_v) : 0,
+    createdAt: Number(r.created_at),
+    finishedAt: r.finished_at != null ? Number(r.finished_at) : null,
+    lastLogAt: r.last_t != null ? Number(r.last_t) : null
+  };
+}
+
+async function getBook(id, userId) {
+  const [rows] = await DB.pool.query('SELECT ' + BOOK_COLS + ' FROM books b WHERE b.id = ? AND b.user_id = ? LIMIT 1', [id, userId]);
+  if (!rows[0]) throw httpErr(404, 'Livro não encontrado.');
+  return rowToBook(rows[0]);
+}
+
+// Trava o livro durante a alteração, para dois aparelhos não somarem páginas sobre o mesmo ponto.
+async function withBook(id, userId, fn) {
+  const conn = await DB.pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.query('SELECT id, title, author, isbn, pages, start_page, status, finished_at FROM books WHERE id = ? AND user_id = ? FOR UPDATE', [id, userId]);
+    if (!rows[0]) throw httpErr(404, 'Livro não encontrado.');
+    const book = rows[0];
+    const sumLogs = async () => {
+      const [[s]] = await conn.query('SELECT COALESCE(SUM(pages), 0) AS n FROM reading_logs WHERE book_id = ?', [id]);
+      return Number(s.n);
+    };
+    const out = await fn(conn, book, sumLogs);
+    await conn.commit();
+    return out;
+  } catch (e) {
+    await conn.rollback().catch(() => {});
+    throw e;
+  } finally { conn.release(); }
+}
+
+function intIn(v, min, max, msg) {
+  const n = Number(v);
+  if (v === '' || v == null || !Number.isInteger(n) || n < min || n > max) throw httpErr(400, msg);
+  return n;
+}
+
+function cleanIsbn(s) {
+  const n = String(s || '').replace(/[\s-]/g, '').toUpperCase();
+  return /^(\d{9}[\dX]|\d{13})$/.test(n) ? n : null;
+}
+
+// Valida os campos do livro; readPages são as páginas já registradas nele.
+function checkBook(b, readPages) {
+  const title = String(b.title || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  if (!title) throw httpErr(400, 'Informe o título do livro.');
+  const author = String(b.author || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+  const pages = intIn(b.pages, 1, MAX_PAGES, 'Informe o total de páginas do livro (de 1 a 20.000).');
+  const status = BOOK_STATUS.has(b.status) ? b.status : 'lendo';
+  let startPage = intIn(b.startPage || 0, 0, MAX_PAGES, 'A página inicial é inválida.');
+  if (status === 'concluido' && !readPages) startPage = pages;
+  const page = startPage + readPages;
+  if (page > pages) throw httpErr(400, 'O total de páginas (' + pages + ') é menor que a página em que você já está (' + page + ').');
+  if (page === pages && status !== 'concluido') throw httpErr(400, 'Este livro já está na última página. Marque-o como concluído ou diminua a página inicial.');
+  return { title, author, isbn: cleanIsbn(b.isbn), pages, startPage, status };
+}
+
+// O dia vem do navegador, porque o servidor pode estar em outro fuso (UTC em contêiner).
+function checkDay(s) {
+  const day = String(s || '');
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(day + 'T00:00:00Z') : null;
+  if (!d || isNaN(d) || d.toISOString().slice(0, 10) !== day || day < '2000-01-01') throw httpErr(400, 'Data de leitura inválida.');
+  if (day > new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 10)) throw httpErr(400, 'A data da leitura não pode estar no futuro.');
+  return day;
+}
+
+function imageType(buf) {
+  if (buf.length > 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length > 8 && buf.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
+  if (buf.length > 12 && buf.toString('latin1', 0, 4) === 'RIFF' && buf.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
+/* Capa recebida no cadastro: undefined = não mexe, null = remove,
+   { data } = imagem enviada (data URL), { ol } = id numérico de capa da Open Library. */
+async function resolveCover(c) {
+  if (c === undefined) return { set: false };
+  if (c === null) return { set: true, buf: null, type: null };
+  if (c.data) {
+    const m = /^data:image\/[a-z]+;base64,([A-Za-z0-9+/=]+)$/.exec(String(c.data));
+    const buf = m ? Buffer.from(m[1], 'base64') : Buffer.alloc(0);
+    const type = imageType(buf);
+    if (!type) throw httpErr(400, 'A capa precisa ser uma imagem JPEG, PNG ou WebP.');
+    if (buf.length > MAX_COVER) throw httpErr(400, 'A imagem da capa é grande demais (limite de 300 KB).');
+    return { set: true, buf, type };
+  }
+  const id = Number(c.ol);
+  if (!Number.isInteger(id) || id < 1) throw httpErr(400, 'Capa inválida.');
+  for (const size of ['L', 'M']) {
+    try {
+      const r = await fetch('https://covers.openlibrary.org/b/id/' + id + '-' + size + '.jpg?default=false', { signal: AbortSignal.timeout(10000), headers: OL_HEADERS });
+      if (!r.ok) continue;
+      const buf = Buffer.from(await r.arrayBuffer()), type = imageType(buf);
+      if (type && buf.length <= MAX_COVER) return { set: true, buf, type };
+    } catch (e) { /* tenta o tamanho menor */ }
+  }
+  return { set: false, warning: 'Livro salvo, mas não foi possível baixar a capa. Você pode enviar uma imagem ao editar o livro.' };
+}
+
+// o catálogo repete o mesmo autor com e sem acento
+function uniqueNames(list) {
+  const seen = new Set();
+  return (Array.isArray(list) ? list : []).filter(n => {
+    const k = String(n).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    return !seen.has(k) && seen.add(k);
+  });
+}
+
+const OL_HEADERS = { 'User-Agent': 'Mozilla/5.0 (compatible; book-search)' };
+async function searchBooks(q) {
+  const get = async url => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(12000), headers: OL_HEADERS });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  };
+  const isbn = cleanIsbn(q);
+  const params = new URLSearchParams({ limit: '8', lang: 'pt', fields: 'key,title,author_name,cover_i,number_of_pages_median,editions,editions.title,editions.cover_i' });
+  params.set(isbn ? 'isbn' : 'q', isbn || q);
+  let data, edition;
+  try {
+    [data, edition] = await Promise.all([
+      get('https://openlibrary.org/search.json?' + params),
+      isbn ? get('https://openlibrary.org/isbn/' + isbn + '.json').catch(() => null) : null
+    ]);
+  } catch (e) {
+    throw httpErr(502, 'O catálogo de livros não respondeu. Tente de novo ou preencha os dados manualmente.');
+  }
+  return (Array.isArray(data && data.docs) ? data.docs : []).filter(d => d && d.title).map(d => {
+    const ed = (d.editions && d.editions.docs && d.editions.docs[0]) || {};
+    const exact = Number(edition && edition.number_of_pages) || 0;
+    return {
+      title: String(ed.title || d.title).trim().slice(0, 200),
+      author: uniqueNames(d.author_name).slice(0, 2).join(', ').slice(0, 200),
+      pages: exact || Number(d.number_of_pages_median) || null,
+      cover: Number(ed.cover_i) || Number(d.cover_i) || null,
+      isbn: isbn || ''
+    };
+  });
+}
+
+async function booksApi(req, res, url, user) {
+  const p = url.pathname, m = req.method, pool = DB.pool;
+
+  if (p === '/api/livros' && m === 'GET') {
+    const [books] = await pool.query('SELECT ' + BOOK_COLS + ' FROM books b WHERE b.user_id = ? ORDER BY b.created_at DESC, b.id DESC', [user.id]);
+    const [days] = await pool.query("SELECT DATE_FORMAT(day, '%Y-%m-%d') AS d, SUM(pages) AS n FROM reading_logs WHERE user_id = ? GROUP BY day ORDER BY day", [user.id]);
+    const [logs] = await pool.query("SELECT id, book_id, DATE_FORMAT(day, '%Y-%m-%d') AS d, pages, t FROM reading_logs WHERE user_id = ? ORDER BY day DESC, id DESC LIMIT 60", [user.id]);
+    return send(res, 200, {
+      books: books.map(rowToBook),
+      days: days.map(r => ({ day: r.d, pages: Number(r.n) })),
+      logs: logs.map(r => ({ id: Number(r.id), bookId: Number(r.book_id), day: r.d, pages: Number(r.pages), t: Number(r.t) }))
+    });
+  }
+
+  if (p === '/api/livros/busca' && m === 'GET') {
+    const q = String(url.searchParams.get('q') || '').trim().slice(0, 120);
+    if (q.length < 2) throw httpErr(400, 'Digite o título ou o ISBN do livro.');
+    return send(res, 200, await searchBooks(q));
+  }
+
+  if (p === '/api/livros' && m === 'POST') {
+    const b = await readBody(req);
+    const v = checkBook(b, 0);
+    const c = await resolveCover(b.cover === null ? undefined : b.cover);
+    const now = Date.now();
+    const [r] = await pool.query(
+      'INSERT INTO books (user_id, title, author, isbn, pages, start_page, status, cover, cover_type, cover_v, created_at, updated_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [user.id, v.title, v.author, v.isbn, v.pages, v.startPage, v.status, c.buf || null, c.type || null, now, now, now, v.status === 'concluido' ? now : null]
+    );
+    return send(res, 201, { book: await getBook(r.insertId, user.id), warning: c.warning });
+  }
+
+  const mb = p.match(/^\/api\/livros\/(\d+)(\/capa|\/leituras)?$/);
+  if (mb) {
+    const id = Number(mb[1]);
+
+    if (mb[2] === '/capa' && m === 'GET') {
+      const [rows] = await pool.query('SELECT cover, cover_type FROM books WHERE id = ? AND user_id = ? LIMIT 1', [id, user.id]);
+      if (!rows[0] || !rows[0].cover) throw httpErr(404, 'Este livro não tem capa.');
+      res.writeHead(200, { 'Content-Type': rows[0].cover_type, 'Content-Length': rows[0].cover.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(rows[0].cover);
+    }
+
+    if (mb[2] === '/leituras' && m === 'POST') {
+      const b = await readBody(req);
+      const day = checkDay(b.day);
+      const out = await withBook(id, user.id, async (conn, book, sumLogs) => {
+        const total = Number(book.pages), cur = Number(book.start_page) + await sumLogs();
+        if (cur >= total) throw httpErr(400, 'Você já chegou à última página deste livro.');
+        let n;
+        if (b.page != null) {
+          const page = intIn(b.page, 1, MAX_PAGES, 'Informe a página em que você parou.');
+          if (page <= cur) throw httpErr(400, 'Você já está na página ' + cur + '. Informe uma página maior, ou exclua o último registro para corrigir.');
+          n = page - cur;
+        } else n = intIn(b.pages, 1, MAX_PAGES, 'Informe quantas páginas você leu.');
+        if (cur + n > total) throw httpErr(400, 'O livro tem ' + total + ' páginas e você está na ' + cur + '. Confira o número informado.');
+        const now = Date.now(), done = cur + n === total;
+        await conn.query('INSERT INTO reading_logs (user_id, book_id, day, pages, t) VALUES (?, ?, ?, ?, ?)', [user.id, id, day, n, now]);
+        await conn.query('UPDATE books SET status = ?, finished_at = ?, updated_at = ? WHERE id = ?', [done ? 'concluido' : 'lendo', done ? now : null, now, id]);
+        return { pages: n, finished: done };
+      });
+      return send(res, 201, { ...out, book: await getBook(id, user.id) });
+    }
+
+    if (!mb[2] && m === 'PATCH') {
+      const b = await readBody(req);
+      await getBook(id, user.id); // confere o dono antes de baixar a capa
+      const c = await resolveCover(b.cover);
+      await withBook(id, user.id, async (conn, book, sumLogs) => {
+        const v = checkBook({ title: book.title, author: book.author, isbn: book.isbn, pages: book.pages, startPage: book.start_page, status: book.status, ...b }, await sumLogs());
+        const now = Date.now();
+        const sets = ['title = ?', 'author = ?', 'isbn = ?', 'pages = ?', 'start_page = ?', 'status = ?', 'finished_at = ?', 'updated_at = ?'];
+        const params = [v.title, v.author, v.isbn, v.pages, v.startPage, v.status, v.status === 'concluido' ? (book.finished_at || now) : null, now];
+        if (c.set) { sets.push('cover = ?', 'cover_type = ?', 'cover_v = ?'); params.push(c.buf, c.type, now); }
+        await conn.query('UPDATE books SET ' + sets.join(', ') + ' WHERE id = ?', [...params, id]);
+      });
+      return send(res, 200, { book: await getBook(id, user.id), warning: c.warning });
+    }
+
+    if (!mb[2] && m === 'DELETE') {
+      const [r] = await pool.query('DELETE FROM books WHERE id = ? AND user_id = ?', [id, user.id]);
+      if (!r.affectedRows) throw httpErr(404, 'Livro não encontrado.');
+      return send(res, 200, { ok: true });
+    }
+  }
+
+  const ml = p.match(/^\/api\/leituras\/(\d+)$/);
+  if (ml && m === 'DELETE') {
+    const [rows] = await pool.query('SELECT book_id FROM reading_logs WHERE id = ? AND user_id = ? LIMIT 1', [Number(ml[1]), user.id]);
+    if (!rows[0]) throw httpErr(404, 'Registro não encontrado.');
+    const bookId = Number(rows[0].book_id);
+    await withBook(bookId, user.id, async (conn, book, sumLogs) => {
+      await conn.query('DELETE FROM reading_logs WHERE id = ?', [Number(ml[1])]);
+      const cur = Number(book.start_page) + await sumLogs();
+      if (book.status === 'concluido' && cur < Number(book.pages)) {
+        await conn.query('UPDATE books SET status = ?, finished_at = NULL, updated_at = ? WHERE id = ?', ['lendo', Date.now(), bookId]);
+      }
+    });
+    return send(res, 200, { ok: true });
+  }
+
+  throw httpErr(404, 'Rota não encontrada.');
 }
 
 /* ---------- HTTP ---------- */
@@ -508,6 +778,9 @@ async function api(req, res, url) {
       return send(res, 200, { ok: true });
     }
   }
+
+  /* ---------- livros e registro de leitura ---------- */
+  if (/^\/api\/(livros|leituras)(\/|$)/.test(p)) return booksApi(req, res, url, user);
 
   /* ---------- administração de usuários ---------- */
   if (p === '/api/admin/users' && m === 'GET') {

@@ -60,7 +60,7 @@ const VIEW_TITLES = {
   inicio: 'Dashboard', fundamentos: 'Fundamentos', teste: 'Teste',
   guia: 'Guia visual', rsvp: 'RSVP', schulte: 'Tabela de Schulte',
   flash: 'Flash', periferia: 'Periferia', busca: 'Busca visual',
-  treino: 'Treinos', biblioteca: 'Biblioteca', historico: 'Histórico',
+  treino: 'Treinos', livros: 'Livros', biblioteca: 'Biblioteca', historico: 'Histórico',
   usuarios: 'Usuários'
 };
 
@@ -178,12 +178,13 @@ function logout(msg) {
   USR_DEL = null;
   UST_DATA = null;
   UST_REQ++;
+  bkReset();
   document.body.classList.add('locked');
   $('#sb-user').hidden = true;
   $('#nav-users').hidden = true;
   $('#lg-shared-wrap').hidden = true;
   $('#la-shared-wrap').hidden = true;
-  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help'].forEach(sel => {
+  ['#usr-edit', '#usr-stats', '#pw-modal', '#lb-preview', '#tr-help', '#bk-edit', '#bk-log', '#bk-goalm'].forEach(sel => {
     try { const d = $(sel); if (d && d.open) d.close(); } catch (e) {}
   });
   stopAllExercises();
@@ -285,6 +286,7 @@ $('#sb-backdrop').onclick = () => openDrawer(false);
 function updateNavBadges() {
   const today = dayKey(Date.now());
   const done = new Set(results.filter(r => dayKey(r.t) === today).map(r => r.ex));
+  if (BK.days.has(isoDay(new Date()))) done.add('livros');
   $$('#nav .nav-link').forEach(a => {
     const ex = a.getAttribute('href').slice(1);
     a.classList.toggle('is-done', done.has(ex));
@@ -655,6 +657,7 @@ function renderDash() {
     '<li class="' + (done.has(x[0]) ? 'done' : '') + '"><a href="#' + x[0] + '"><span class="tick"></span><span><strong>' + x[1] + '</strong><small>' + x[2] + '</small></span><span class="min">' + x[3] + '</span></a></li>'
   ).join('');
 
+  renderReadCard();
   renderChart(tests);
 }
 
@@ -1844,6 +1847,438 @@ $('#lb-table').onclick = e => {
   }
 };
 
+/* ---------- livros, registro de leitura e meta ---------- */
+const BK = { ready: false, books: [], days: new Map(), logs: [], filter: 'lendo', del: null, delLog: null, busy: false, dash: null, covers: new Map(), edit: null, cover: undefined, logId: null, found: [], req: 0 };
+const BK_EMPTY = {
+  lendo: 'Nenhum livro em leitura. Adicione o que você está lendo agora.',
+  quero: 'Nenhum livro na fila.',
+  concluido: 'Nenhum livro concluído ainda.'
+};
+const pag = n => fmt(n) + (n === 1 ? ' página' : ' páginas');
+const isoDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const isoToDate = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const bkFind = id => BK.books.find(b => b.id === id);
+
+async function loadBooks() {
+  const owner = USER && USER.id;
+  const d = await api('GET', '/api/livros');
+  if (!USER || USER.id !== owner) return;
+  BK.books = d.books;
+  BK.logs = d.logs;
+  BK.days = new Map(d.days.map(x => [x.day, x.pages]));
+  BK.ready = true;
+  const keep = new Set(BK.books.map(b => b.id + ':' + b.coverV));
+  BK.covers.forEach((url, k) => { if (!keep.has(k)) { BK.covers.delete(k); bkRevoke(url); } });
+}
+
+function bkRevoke(p) { p.then(u => { if (u) URL.revokeObjectURL(u); }); }
+
+function bkReset() {
+  BK.covers.forEach(bkRevoke);
+  Object.assign(BK, { ready: false, books: [], days: new Map(), logs: [], filter: 'lendo', del: null, delLog: null, busy: false, dash: null, covers: new Map(), edit: null, cover: undefined, logId: null, found: [] });
+  BK.req++;
+  ['#dash-read', '#bk-grid', '#bk-logs', '#bk-goal', '#be-found'].forEach(s => { $(s).innerHTML = ''; });
+}
+
+/* A capa exige o token no cabeçalho, então é buscada por fetch e exibida como blob. */
+function bkCover(b, cls) {
+  return '<span class="bk-cover ' + (cls || '') + '"' + (b.coverV ? ' data-cover="' + b.id + ':' + b.coverV + '"' : '') + ' aria-hidden="true"><span>' + esc(b.title) + '</span></span>';
+}
+function bkPaint(root) {
+  root.querySelectorAll('[data-cover]').forEach(async el => {
+    const k = el.dataset.cover;
+    if (!BK.covers.has(k)) {
+      BK.covers.set(k, fetch('/api/livros/' + k.split(':')[0] + '/capa', { headers: authHeaders() })
+        .then(r => r.ok ? r.blob() : null).then(b => b ? URL.createObjectURL(b) : null).catch(() => null));
+    }
+    const p = BK.covers.get(k), url = await p;
+    if (!url) { if (BK.covers.get(k) === p) BK.covers.delete(k); return; }
+    if (el.dataset.cover === k) bkSetCover(el, url);
+  });
+}
+function bkSetCover(el, url) {
+  const img = new Image();
+  img.alt = '';
+  img.referrerPolicy = 'no-referrer';
+  img.onload = () => el.replaceChildren(img);
+  img.src = url;
+}
+
+/* Soma as páginas do período da meta. A semana começa na segunda-feira. */
+function bkGoal() {
+  const g = USER && USER.prefs && USER.prefs.goal;
+  const now = new Date(), today = BK.days.get(isoDay(now)) || 0;
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const wd = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - wd);
+  let week = 0;
+  for (let i = 0; i < 7; i++) { week += BK.days.get(isoDay(d)) || 0; d.setDate(d.getDate() + 1); }
+  if (!g) return { goal: null, today, week };
+  const done = g.period === 'dia' ? today : week, left = Math.max(0, g.pages - done);
+  return { goal: g, today, week, done, left, pct: Math.min(100, Math.round(100 * done / g.pages)), daysLeft: 7 - wd };
+}
+
+function bkStreak() {
+  let s = 0;
+  const d = new Date();
+  if (!BK.days.has(isoDay(d))) d.setDate(d.getDate() - 1);
+  while (BK.days.has(isoDay(d))) { s++; d.setDate(d.getDate() - 1); }
+  return s;
+}
+
+function bkWeekHtml(g) {
+  const list = [], d = new Date();
+  d.setDate(d.getDate() - 6);
+  for (let i = 0; i < 7; i++) { list.push({ d: new Date(d), n: BK.days.get(isoDay(d)) || 0 }); d.setDate(d.getDate() + 1); }
+  const line = g.goal && g.goal.period === 'dia' ? g.goal.pages : 0;
+  const max = Math.max(line, ...list.map(x => x.n), 1);
+  return '<div class="bk-week"><div class="bk-bars">' +
+    (line ? '<i class="bk-line" style="bottom:' + (100 * line / max) + '%"></i>' : '') +
+    list.map(x => {
+      const lbl = x.d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ': ' + pag(x.n);
+      return '<span class="bk-day" tabindex="0" role="img" aria-label="' + lbl + '" data-tip="' + lbl + '"><i style="height:' + (100 * x.n / max) + '%"></i></span>';
+    }).join('') + '</div><div class="bk-days" aria-hidden="true">' +
+    list.map((x, i) => '<span>' + (i === 6 ? 'hoje' : x.d.toLocaleDateString('pt-BR', { weekday: 'short' }).slice(0, 3)) + '</span>').join('') +
+    '</div><small class="note">Páginas nos últimos 7 dias' + (line ? ' · tracejado: meta de ' + fmt(line) : '') + '</small></div>';
+}
+
+function bkGoalHtml() {
+  const g = bkGoal(), s = bkStreak();
+  const streak = '<span class="prog-pill">' + s + (s === 1 ? ' dia seguido lendo' : ' dias seguidos lendo') + '</span>';
+  let top;
+  if (!g.goal) {
+    top = '<div class="sec-head"><h3>Meta de leitura</h3>' + streak + '</div>' +
+      '<p class="bk-big"><b>' + fmt(g.today) + '</b> ' + (g.today === 1 ? 'página' : 'páginas') + ' hoje</p>' +
+      '<p class="note">Defina quantas páginas quer ler por dia ou por semana. <button class="btn sm" type="button" data-bk="goal">Definir meta</button></p>';
+  } else {
+    const day = g.goal.period === 'dia';
+    let msg;
+    if (!g.left) msg = 'Meta ' + (day ? 'do dia' : 'da semana') + ' cumprida.' + (g.done > g.goal.pages ? ' ' + pag(g.done - g.goal.pages) + ' além.' : '');
+    else if (day) msg = (g.left === 1 ? 'Falta ' : 'Faltam ') + pag(g.left) + ' para a meta de hoje.';
+    else msg = (g.left === 1 ? 'Falta ' : 'Faltam ') + pag(g.left) + (g.daysLeft > 1 ? ': cerca de ' + fmt(Math.ceil(g.left / g.daysLeft)) + ' por dia até domingo, contando hoje.' : ', e a semana termina hoje.');
+    top = '<div class="sec-head"><h3>Meta ' + (day ? 'diária' : 'semanal') + '</h3>' + streak + '</div>' +
+      '<p class="bk-big"><b>' + fmt(g.done) + '</b> de ' + pag(g.goal.pages) + (day ? ' hoje' : ' nesta semana') + '</p>' +
+      '<div class="bar bk-bar' + (g.left ? '' : ' ok') + '" role="progressbar" aria-label="Progresso da meta" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + g.pct + '"><div style="width:' + g.pct + '%"></div></div>' +
+      '<p class="note">' + msg + ' <button class="link-title bk-link" type="button" data-bk="goal">Alterar meta</button></p>';
+  }
+  return top + bkWeekHtml(g);
+}
+
+function bkProgHtml(b) {
+  const pct = b.page >= b.pages ? 100 : Math.min(99, Math.floor(100 * b.page / b.pages));
+  return '<div class="bar bk-bar" role="progressbar" aria-label="Progresso do livro" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><div style="width:' + pct + '%"></div></div>' +
+    '<small class="note mono">página ' + fmt(b.page) + ' de ' + fmt(b.pages) + ' · ' + pct + '%</small>';
+}
+
+function renderReadCard() {
+  const box = $('#dash-read');
+  box.hidden = !BK.ready;
+  if (!BK.ready) return;
+  const reading = BK.books.filter(b => b.status === 'lendo').sort((a, b) => (b.lastLogAt || b.createdAt) - (a.lastLogAt || a.createdAt));
+  const b = reading.find(x => x.id === BK.dash) || reading[0];
+  let left;
+  if (!b) {
+    left = '<div class="sec-head"><h3>Lendo agora</h3></div><p class="note">' + (BK.books.length ? 'Nenhum livro em leitura no momento.' : 'Cadastre o livro que está lendo para acompanhar as páginas de cada dia.') + '</p>' +
+      '<div class="row"><button class="btn primary" type="button" data-bk="new">Adicionar livro</button>' + (BK.books.length ? '<a class="btn" href="#livros">Ver meus livros</a>' : '') + '</div>';
+  } else {
+    left = '<div class="sec-head"><h3>Lendo agora</h3>' +
+      (reading.length > 1 ? '<label class="ctl"><select id="dr-book" aria-label="Escolher livro">' + reading.map(x => '<option value="' + x.id + '"' + (x === b ? ' selected' : '') + '>' + esc(x.title) + '</option>').join('') + '</select></label>' : '<a class="note" href="#livros">Ver livros</a>') + '</div>' +
+      '<div class="bk-now">' + bkCover(b, 'md') + '<div class="bk-info"><strong>' + esc(b.title) + '</strong>' + (b.author ? '<small class="note">' + esc(b.author) + '</small>' : '') + bkProgHtml(b) +
+      '<form class="bk-quick" id="dr-form" data-id="' + b.id + '"><label class="ctl">Hoje parei na página<input type="number" id="dr-page" min="' + (b.page + 1) + '" max="' + b.pages + '" step="1" inputmode="numeric" required></label>' +
+      '<button class="btn primary" type="submit">Registrar</button><button class="btn ghost" type="button" data-bk="log" data-id="' + b.id + '">Mais opções</button></form></div></div>';
+  }
+  box.innerHTML = '<div class="panel">' + left + '</div><div class="panel">' + bkGoalHtml() + '</div>';
+  bkPaint(box);
+}
+
+function renderBooks() {
+  if (!BK.ready) {
+    $('#bk-goal').innerHTML = '<p class="note">Não foi possível carregar seus livros. Recarregue a página para tentar de novo.</p>';
+    return;
+  }
+  $('#bk-goal').innerHTML = bkGoalHtml();
+  const names = { lendo: 'Lendo', quero: 'Quero ler', concluido: 'Concluídos' };
+  $$('#bk-filter button').forEach(x => {
+    x.setAttribute('aria-selected', String(x.dataset.f === BK.filter));
+    x.textContent = names[x.dataset.f] + ' (' + BK.books.filter(b => b.status === x.dataset.f).length + ')';
+  });
+  const off = BK.busy ? ' disabled' : '';
+  const list = BK.books.filter(b => b.status === BK.filter);
+  $('#bk-grid').innerHTML = list.length ? list.map(b =>
+    '<article class="panel bk-card">' + bkCover(b, 'md') + '<div class="bk-info"><strong>' + esc(b.title) + '</strong>' +
+    (b.author ? '<small class="note">' + esc(b.author) + '</small>' : '') +
+    (b.status === 'concluido'
+      ? '<small class="note">' + pag(b.pages) + (b.finishedAt ? ' · concluído em ' + new Date(b.finishedAt).toLocaleDateString('pt-BR') : '') + '</small>'
+      : bkProgHtml(b)) +
+    '<div class="row acts">' +
+      (b.page < b.pages && b.status !== 'concluido' ? '<button class="btn sm primary" type="button" data-bk="log" data-id="' + b.id + '"' + off + '>' + (b.status === 'quero' ? 'Começar' : 'Registrar') + '</button>' : '') +
+      '<button class="btn sm" type="button" data-bk="edit" data-id="' + b.id + '"' + off + '>Editar</button>' +
+      '<button class="btn sm danger" type="button" data-bk="del" data-id="' + b.id + '"' + off + '>' + (BK.del === b.id ? 'Confirmar' : 'Excluir') + '</button></div>' +
+    (BK.del === b.id ? '<small class="fb no">Os registros de leitura deste livro também serão apagados.</small>' : '') +
+    '</div></article>').join('') : '<p class="note">' + BK_EMPTY[BK.filter] + '</p>';
+  $('#bk-logs').innerHTML = '<tr><th>Dia</th><th>Livro</th><th>Páginas</th><th>Ações</th></tr>' + (BK.logs.length ? BK.logs.map(l =>
+    '<tr><td class="mono">' + isoToDate(l.day).toLocaleDateString('pt-BR') + '</td><td>' + esc((bkFind(l.bookId) || {}).title || '') + '</td><td class="mono">' + fmt(l.pages) + '</td>' +
+    '<td><button class="btn sm danger" type="button" data-bk="dellog" data-id="' + l.id + '"' + off + '>' + (BK.delLog === l.id ? 'Confirmar' : 'Excluir') + '</button></td></tr>').join('')
+    : '<tr><td colspan="4">Nenhuma leitura registrada ainda.</td></tr>');
+  bkPaint($('#bk-grid'));
+}
+
+function bkRefresh() {
+  updateNavBadges();
+  if (cur === 'inicio') renderReadCard();
+  if (cur === 'livros') renderBooks();
+}
+async function bkReload() {
+  try { await loadBooks(); } catch (e) { if (!e.auth) toast('Salvo, mas a lista não atualizou. Recarregue a página.', { type: 'no' }); }
+  bkRefresh();
+}
+
+async function bkSaveLog(id, body) {
+  const before = bkGoal();
+  const r = await api('POST', '/api/livros/' + id + '/leituras', body);
+  await bkReload();
+  const after = bkGoal();
+  const hit = after.goal && before.left > 0 && after.left === 0;
+  toast(pag(r.pages) + (r.pages === 1 ? ' registrada.' : ' registradas.') +
+    (r.finished ? ' Livro concluído!' : '') + (hit ? ' Meta ' + (after.goal.period === 'dia' ? 'do dia' : 'da semana') + ' cumprida!' : ''), { type: 'ok' });
+}
+
+function bkOpenLog(b) {
+  BK.logId = b.id;
+  $('#bl-form').reset();
+  $('#bl-msg').textContent = '';
+  $('#bl-book').textContent = b.title + ' · você está na página ' + fmt(b.page) + ' de ' + fmt(b.pages);
+  $('#bl-day').value = $('#bl-day').max = isoDay(new Date());
+  $('#bk-log').showModal();
+  $('#bl-n').focus();
+}
+
+function bkOpenGoal() {
+  const g = USER && USER.prefs && USER.prefs.goal;
+  $('#bg-pages').value = g ? g.pages : 20;
+  $('#bg-period').value = g ? g.period : 'dia';
+  $('#bg-del').hidden = !g;
+  $('#bg-msg').textContent = '';
+  $('#bk-goalm').showModal();
+  $('#bg-pages').select();
+}
+
+/* BK.cover: undefined = não mudou, null = remover, { data } = enviada, { ol } = do catálogo */
+function bkFormCover() {
+  const el = $('#be-cover'), c = BK.cover;
+  const book = BK.edit ? bkFind(BK.edit) : null;
+  const has = c ? true : c === undefined && !!(book && book.coverV);
+  el.innerHTML = '<span>' + esc($('#be-name').value || 'Sem capa') + '</span>';
+  delete el.dataset.cover;
+  if (c && c.data) bkSetCover(el, c.data);
+  else if (c && c.ol) bkSetCover(el, 'https://covers.openlibrary.org/b/id/' + c.ol + '-M.jpg');
+  else if (has) { el.dataset.cover = book.id + ':' + book.coverV; bkPaint(el.parentElement); }
+  $('#be-nocover').hidden = !has;
+}
+
+function bkOpenEdit(b) {
+  BK.edit = b ? b.id : null;
+  BK.cover = undefined;
+  BK.found = [];
+  BK.isbn = b ? b.isbn : '';
+  BK.req++;
+  $('#be-form').reset();
+  $('#be-q').value = '';
+  $('#be-found').hidden = true;
+  $('#be-msg').textContent = '';
+  $('#be-smsg').hidden = $('#be-search').hidden = !!b;
+  $('#be-smsg').textContent = 'A busca usa a Open Library e envia a ela só o termo digitado. Se preferir, preencha tudo à mão.';
+  $('#be-find').disabled = false;
+  $('#be-title').textContent = b ? 'Editar livro' : 'Adicionar livro';
+  $('#be-start-lbl').textContent = b ? 'Página em que estava ao cadastrar' : 'Já estou na página (opcional)';
+  if (b) {
+    $('#be-name').value = b.title;
+    $('#be-author').value = b.author;
+    $('#be-pages').value = b.pages;
+    $('#be-status').value = b.status;
+    $('#be-start').value = b.startPage || '';
+  }
+  bkSyncStatus();
+  bkFormCover();
+  $('#bk-edit').showModal();
+  (b ? $('#be-name') : $('#be-q')).focus();
+}
+function bkSyncStatus() { $('#be-start-wrap').hidden = !BK.edit && $('#be-status').value === 'concluido'; }
+
+/* Reduz a imagem no navegador: até 400 × 600, JPEG. */
+async function bkShrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const k = Math.min(1, 400 / img.naturalWidth, 600 / img.naturalHeight);
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(img.naturalWidth * k));
+    cv.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const cx = cv.getContext('2d');
+    cx.fillStyle = '#fff';
+    cx.fillRect(0, 0, cv.width, cv.height);
+    cx.drawImage(img, 0, 0, cv.width, cv.height);
+    return cv.toDataURL('image/jpeg', 0.82);
+  } finally { URL.revokeObjectURL(url); }
+}
+
+$('#be-search').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('#be-q').value.trim(), msg = $('#be-smsg'), box = $('#be-found');
+  if (q.length < 2) return;
+  const req = ++BK.req;
+  $('#be-find').disabled = true;
+  box.hidden = true;
+  msg.textContent = 'Buscando…';
+  try {
+    const list = await api('GET', '/api/livros/busca?q=' + encodeURIComponent(q));
+    if (req !== BK.req) return;
+    BK.found = list;
+    msg.textContent = list.length ? 'Escolha a edição. O total de páginas é aproximado: confira com o seu exemplar.' : 'Nada encontrado. Preencha os dados à mão.';
+    box.innerHTML = list.map((f, i) => '<button type="button" data-i="' + i + '"><span class="bk-cover sm" aria-hidden="true"><span>' + esc(f.title) + '</span></span><span class="bk-info"><strong>' + esc(f.title) + '</strong><small class="note">' + esc([f.author, f.pages ? pag(f.pages) : ''].filter(Boolean).join(' · ')) + '</small></span></button>').join('');
+    box.hidden = !list.length;
+    box.querySelectorAll('button').forEach(b => {
+      const f = list[+b.dataset.i];
+      if (f.cover) bkSetCover(b.querySelector('.bk-cover'), 'https://covers.openlibrary.org/b/id/' + f.cover + '-S.jpg');
+    });
+  } catch (err) {
+    if (req === BK.req) msg.textContent = err.message;
+  } finally {
+    if (req === BK.req) $('#be-find').disabled = false;
+  }
+};
+$('#be-found').onclick = e => {
+  const b = e.target.closest('button[data-i]');
+  if (!b) return;
+  const f = BK.found[+b.dataset.i];
+  $('#be-name').value = f.title;
+  $('#be-author').value = f.author;
+  $('#be-pages').value = f.pages || '';
+  BK.isbn = f.isbn;
+  BK.cover = f.cover ? { ol: f.cover } : undefined;
+  $('#be-found').hidden = true;
+  bkFormCover();
+  $('#be-pages').focus();
+};
+$('#be-status').onchange = bkSyncStatus;
+$('#be-file').onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const id = BK.edit;
+  $('#be-msg').textContent = '';
+  try {
+    const data = await bkShrink(f);
+    if (BK.edit !== id || !$('#bk-edit').open) return;
+    BK.cover = { data };
+    bkFormCover();
+  } catch (err) { $('#be-msg').textContent = 'Não foi possível abrir esta imagem. Tente um arquivo JPEG, PNG ou WebP.'; }
+};
+$('#be-nocover').onclick = () => { BK.cover = null; bkFormCover(); };
+
+$('#be-form').onsubmit = async e => {
+  e.preventDefault();
+  const btn = $('#be-save'), msg = $('#be-msg');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  btn.innerHTML = IC.spin + 'Salvando…';
+  msg.textContent = '';
+  try {
+    const body = {
+      title: $('#be-name').value, author: $('#be-author').value, isbn: BK.isbn,
+      pages: +$('#be-pages').value, status: $('#be-status').value, startPage: +$('#be-start').value || 0, cover: BK.cover
+    };
+    const r = await api(BK.edit ? 'PATCH' : 'POST', '/api/livros' + (BK.edit ? '/' + BK.edit : ''), body);
+    BK.filter = r.book.status;
+    $('#bk-edit').close();
+    await bkReload();
+    toast(r.warning || 'Livro salvo.', { type: r.warning ? 'no' : 'ok' });
+  } catch (err) { msg.textContent = err.message; }
+  finally { btn.disabled = false; btn.textContent = 'Salvar livro'; }
+};
+
+$('#bl-form').onsubmit = async e => {
+  e.preventDefault();
+  const btn = $('#bl-save');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  $('#bl-msg').textContent = '';
+  try {
+    await bkSaveLog(BK.logId, { day: $('#bl-day').value, [$('#bl-mode').value]: +$('#bl-n').value });
+    $('#bk-log').close();
+  } catch (err) { $('#bl-msg').textContent = err.message; }
+  finally { btn.disabled = false; }
+};
+
+async function bkSetGoal(goal) {
+  $('#bg-msg').textContent = '';
+  try {
+    const r = await api('PATCH', '/api/me/prefs', { goal });
+    if (USER) USER.prefs = r.prefs;
+    $('#bk-goalm').close();
+    bkRefresh();
+    toast(goal ? 'Meta salva.' : 'Meta removida.', { type: 'ok' });
+  } catch (err) { $('#bg-msg').textContent = err.message; }
+}
+$('#bg-form').onsubmit = e => { e.preventDefault(); bkSetGoal({ period: $('#bg-period').value, pages: +$('#bg-pages').value }); };
+$('#bg-del').onclick = () => bkSetGoal(null);
+
+$('#dash-read').addEventListener('submit', async e => {
+  e.preventDefault();
+  const btn = e.target.querySelector('[type=submit]');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try { await bkSaveLog(+e.target.dataset.id, { day: isoDay(new Date()), page: +$('#dr-page').value }); }
+  catch (err) { if (!err.auth) toast(err.message, { type: 'no' }); }
+  finally { btn.disabled = false; }
+});
+$('#dash-read').addEventListener('change', e => { if (e.target.id === 'dr-book') { BK.dash = +e.target.value; renderReadCard(); } });
+$('#bk-filter').onclick = e => {
+  const b = e.target.closest('button[data-f]');
+  if (b) { BK.filter = b.dataset.f; BK.del = null; renderBooks(); }
+};
+
+async function bkDelete(url, msg) {
+  BK.busy = true;
+  BK.del = BK.delLog = null;
+  renderBooks();
+  try {
+    await api('DELETE', url);
+    BK.busy = false;
+    await bkReload();
+    toast(msg, { type: 'ok' });
+  } catch (err) {
+    BK.busy = false;
+    if (err.auth) return;
+    renderBooks();
+    toast(err.message, { type: 'no' });
+  }
+}
+
+[$('#dash-read'), $('#v-livros')].forEach(root => root.addEventListener('click', e => {
+  const b = e.target.closest('button[data-bk]');
+  if (!b) return;
+  const act = b.dataset.bk, id = +b.dataset.id, book = bkFind(id);
+  if (act === 'new') bkOpenEdit(null);
+  if (act === 'goal') bkOpenGoal();
+  if (act === 'log' && book) bkOpenLog(book);
+  if (act === 'edit' && book) bkOpenEdit(book);
+  if (act === 'del') {
+    if (BK.del !== id) { BK.del = id; BK.delLog = null; return renderBooks(); }
+    bkDelete('/api/livros/' + id, 'Livro excluído.');
+  }
+  if (act === 'dellog') {
+    if (BK.delLog !== id) { BK.delLog = id; BK.del = null; return renderBooks(); }
+    bkDelete('/api/leituras/' + id, 'Registro excluído.');
+  }
+}));
+['#bk-edit', '#bk-log', '#bk-goalm'].forEach(s => {
+  const d = $(s);
+  d.querySelector('[data-close]').onclick = () => d.close();
+});
+
 /* ---------- histórico ---------- */
 function summary(r) {
   switch (r.ex) {
@@ -2266,7 +2701,7 @@ function stopAllExercises() {
   trLeave();
 }
 
-const VIEWS = ['inicio', 'fundamentos', 'teste', 'guia', 'rsvp', 'schulte', 'flash', 'periferia', 'busca', 'treino', 'biblioteca', 'historico', 'usuarios'];
+const VIEWS = ['inicio', 'fundamentos', 'teste', 'guia', 'rsvp', 'schulte', 'flash', 'periferia', 'busca', 'treino', 'livros', 'biblioteca', 'historico', 'usuarios'];
 let cur = 'inicio';
 
 function route() {
@@ -2294,6 +2729,7 @@ function route() {
 
   if (h === 'inicio') renderDash();
   if (h === 'historico') renderHist();
+  if (h === 'livros') { BK.del = BK.delLog = null; renderBooks(); }
   if (h === 'teste') {
     fillSelects();
     if (pendingTest) { $('#ts-text').value = pendingTest; pendingTest = null; }
@@ -2918,6 +3354,7 @@ async function start() {
   try {
     [AI, results] = await Promise.all([api('GET', '/api/status'), api('GET', '/api/resultados')]);
     await loadTexts();
+    await loadBooks().catch(e => { if (e.auth) throw e; }); // sem os livros, o resto do app segue funcionando
   } catch (e) {
     if (e.auth) return;
     const b = $('#boot-err');
