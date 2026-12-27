@@ -36,6 +36,7 @@ Config comes from `.env` (see `.env.example`): `OPENROUTER_API_KEY`, `OPENROUTER
 
 - A book's current page is never stored: it is always `books.start_page + SUM(reading_logs.pages)`. `start_page` (where the user was when registering the book) does not count toward the goal. Changes that depend on it go through `withBook()` (transaction + row lock).
 - `reading_logs.day` is the user's local date (`YYYY-MM-DD`) sent by the browser; read it with `DATE_FORMAT` to avoid timezone shifts. Weeks run Monday to Sunday.
+- `books.finished_day` (DATE) is required when `status = 'concluido'`: the latest log day when the last page is logged, or the date the user enters in the form. The yearly counter is based on it. `migrateFinishedDay()` in `db.js` converts the legacy `finished_at` column, which is no longer used.
 - The goal lives in `users.prefs.goal` (`{ period: 'dia' | 'semana', pages }`) and sums all books. The reading streak is separate from the exercise streak, and clearing results does not touch books.
 - Catalog search runs through the server (`searchBooks()`): Google Books first when `GOOGLE_BOOKS_API_KEY` is set, Open Library as fallback and to fill a missing cover/page count on ISBN lookups. Catalog covers are referenced as `{ gb: volumeId }` or `{ ol: coverId }`, never by client-supplied URL. Covers are stored as blobs in `books.cover` (300 KB max) and need the auth header, so the client loads them with `fetch` + object URLs.
 

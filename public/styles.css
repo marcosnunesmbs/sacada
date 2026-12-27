@@ -1764,6 +1764,9 @@ textarea {
 .bk-dash .panel, #bk-goal { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .bk-dash h3, #bk-goal h3 { font-size: 15px; white-space: nowrap; }
 .bk-dash .sec-head .ctl { max-width: 60%; }
+.bk-top { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 12px; }
+.bk-top .stat { justify-content: center; }
+.bk-top .stat b { font-size: 44px; }
 .bk-now, .bk-card { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
 .bk-info { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
 .bk-info strong { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -2216,7 +2219,7 @@ body:not(.locked) #login { display: none; }
 /* ---------- Responsividade & Movimento Reduzido ---------- */
 @media (max-width: 760px) {
   .stats { grid-template-columns: 1fr 1fr; }
-  .two, .bk-dash { grid-template-columns: minmax(0, 1fr); }
+  .two, .bk-dash, .bk-top { grid-template-columns: minmax(0, 1fr); }
   .acts { flex-wrap: wrap; }
 }
 @media (max-width: 520px) {

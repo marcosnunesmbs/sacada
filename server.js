@@ -320,7 +320,7 @@ Formato da resposta:
 const BOOK_STATUS = new Set(['lendo', 'quero', 'concluido']);
 const MAX_PAGES = 20000;
 const MAX_COVER = 300 * 1024;
-const BOOK_COLS = `b.id, b.title, b.author, b.isbn, b.pages, b.start_page, b.status, b.cover IS NOT NULL AS has_cover, b.cover_v, b.created_at, b.finished_at,
+const BOOK_COLS = `b.id, b.title, b.author, b.isbn, b.pages, b.start_page, b.status, b.cover IS NOT NULL AS has_cover, b.cover_v, b.created_at, DATE_FORMAT(b.finished_day, '%Y-%m-%d') AS finished_day,
   (SELECT COALESCE(SUM(l.pages), 0) FROM reading_logs l WHERE l.book_id = b.id) AS read_pages,
   (SELECT MAX(l.t) FROM reading_logs l WHERE l.book_id = b.id) AS last_t`;
 
@@ -336,7 +336,7 @@ function rowToBook(r) {
     status: r.status,
     coverV: Number(r.has_cover) ? Number(r.cover_v) : 0,
     createdAt: Number(r.created_at),
-    finishedAt: r.finished_at != null ? Number(r.finished_at) : null,
+    finishedDay: r.finished_day || null,
     lastLogAt: r.last_t != null ? Number(r.last_t) : null
   };
 }
@@ -352,7 +352,7 @@ async function withBook(id, userId, fn) {
   const conn = await DB.pool.getConnection();
   try {
     await conn.beginTransaction();
-    const [rows] = await conn.query('SELECT id, title, author, isbn, pages, start_page, status, finished_at FROM books WHERE id = ? AND user_id = ? FOR UPDATE', [id, userId]);
+    const [rows] = await conn.query("SELECT id, title, author, isbn, pages, start_page, status, DATE_FORMAT(finished_day, '%Y-%m-%d') AS finished_day FROM books WHERE id = ? AND user_id = ? FOR UPDATE", [id, userId]);
     if (!rows[0]) throw httpErr(404, 'Livro não encontrado.');
     const book = rows[0];
     const sumLogs = async () => {
@@ -391,15 +391,20 @@ function checkBook(b, readPages) {
   const page = startPage + readPages;
   if (page > pages) throw httpErr(400, 'O total de páginas (' + pages + ') é menor que a página em que você já está (' + page + ').');
   if (page === pages && status !== 'concluido') throw httpErr(400, 'Este livro já está na última página. Marque-o como concluído ou diminua a página inicial.');
-  return { title, author, isbn: cleanIsbn(b.isbn), pages, startPage, status };
+  let finishedDay = null;
+  if (status === 'concluido') {
+    if (!b.finishedDay) throw httpErr(400, 'Informe a data em que você concluiu o livro.');
+    finishedDay = checkDay(b.finishedDay, 'conclusão');
+  }
+  return { title, author, isbn: cleanIsbn(b.isbn), pages, startPage, status, finishedDay };
 }
 
 // O dia vem do navegador, porque o servidor pode estar em outro fuso (UTC em contêiner).
-function checkDay(s) {
+function checkDay(s, what = 'leitura') {
   const day = String(s || '');
   const d = /^\d{4}-\d{2}-\d{2}$/.test(day) ? new Date(day + 'T00:00:00Z') : null;
-  if (!d || isNaN(d) || d.toISOString().slice(0, 10) !== day || day < '2000-01-01') throw httpErr(400, 'Data de leitura inválida.');
-  if (day > new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 10)) throw httpErr(400, 'A data da leitura não pode estar no futuro.');
+  if (!d || isNaN(d) || d.toISOString().slice(0, 10) !== day || day < '2000-01-01') throw httpErr(400, 'Data de ' + what + ' inválida.');
+  if (day > new Date(Date.now() + 14 * 3600000).toISOString().slice(0, 10)) throw httpErr(400, 'A data de ' + what + ' não pode estar no futuro.');
   return day;
 }
 
@@ -549,8 +554,8 @@ async function booksApi(req, res, url, user) {
     const c = await resolveCover(b.cover === null ? undefined : b.cover);
     const now = Date.now();
     const [r] = await pool.query(
-      'INSERT INTO books (user_id, title, author, isbn, pages, start_page, status, cover, cover_type, cover_v, created_at, updated_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [user.id, v.title, v.author, v.isbn, v.pages, v.startPage, v.status, c.buf || null, c.type || null, now, now, now, v.status === 'concluido' ? now : null]
+      'INSERT INTO books (user_id, title, author, isbn, pages, start_page, status, cover, cover_type, cover_v, created_at, updated_at, finished_day) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [user.id, v.title, v.author, v.isbn, v.pages, v.startPage, v.status, c.buf || null, c.type || null, now, now, now, v.finishedDay]
     );
     return send(res, 201, { book: await getBook(r.insertId, user.id), warning: c.warning });
   }
@@ -581,7 +586,9 @@ async function booksApi(req, res, url, user) {
         if (cur + n > total) throw httpErr(400, 'O livro tem ' + total + ' páginas e você está na ' + cur + '. Confira o número informado.');
         const now = Date.now(), done = cur + n === total;
         await conn.query('INSERT INTO reading_logs (user_id, book_id, day, pages, t) VALUES (?, ?, ?, ?, ?)', [user.id, id, day, n, now]);
-        await conn.query('UPDATE books SET status = ?, finished_at = ?, updated_at = ? WHERE id = ?', [done ? 'concluido' : 'lendo', done ? now : null, now, id]);
+        // o último registro lançado pode ser de um dia anterior; a conclusão é o dia mais recente de leitura
+        const [[last]] = await conn.query("SELECT DATE_FORMAT(MAX(day), '%Y-%m-%d') AS d FROM reading_logs WHERE book_id = ?", [id]);
+        await conn.query('UPDATE books SET status = ?, finished_day = ?, updated_at = ? WHERE id = ?', [done ? 'concluido' : 'lendo', done ? last.d : null, now, id]);
         return { pages: n, finished: done };
       });
       return send(res, 201, { ...out, book: await getBook(id, user.id) });
@@ -592,10 +599,10 @@ async function booksApi(req, res, url, user) {
       await getBook(id, user.id); // confere o dono antes de baixar a capa
       const c = await resolveCover(b.cover);
       await withBook(id, user.id, async (conn, book, sumLogs) => {
-        const v = checkBook({ title: book.title, author: book.author, isbn: book.isbn, pages: book.pages, startPage: book.start_page, status: book.status, ...b }, await sumLogs());
+        const v = checkBook({ title: book.title, author: book.author, isbn: book.isbn, pages: book.pages, startPage: book.start_page, status: book.status, finishedDay: book.finished_day, ...b }, await sumLogs());
         const now = Date.now();
-        const sets = ['title = ?', 'author = ?', 'isbn = ?', 'pages = ?', 'start_page = ?', 'status = ?', 'finished_at = ?', 'updated_at = ?'];
-        const params = [v.title, v.author, v.isbn, v.pages, v.startPage, v.status, v.status === 'concluido' ? (book.finished_at || now) : null, now];
+        const sets = ['title = ?', 'author = ?', 'isbn = ?', 'pages = ?', 'start_page = ?', 'status = ?', 'finished_day = ?', 'updated_at = ?'];
+        const params = [v.title, v.author, v.isbn, v.pages, v.startPage, v.status, v.finishedDay, now];
         if (c.set) { sets.push('cover = ?', 'cover_type = ?', 'cover_v = ?'); params.push(c.buf, c.type, now); }
         await conn.query('UPDATE books SET ' + sets.join(', ') + ' WHERE id = ?', [...params, id]);
       });
@@ -618,7 +625,7 @@ async function booksApi(req, res, url, user) {
       await conn.query('DELETE FROM reading_logs WHERE id = ?', [Number(ml[1])]);
       const cur = Number(book.start_page) + await sumLogs();
       if (book.status === 'concluido' && cur < Number(book.pages)) {
-        await conn.query('UPDATE books SET status = ?, finished_at = NULL, updated_at = ? WHERE id = ?', ['lendo', Date.now(), bookId]);
+        await conn.query('UPDATE books SET status = ?, finished_day = NULL, updated_at = ? WHERE id = ?', ['lendo', Date.now(), bookId]);
       }
     });
     return send(res, 200, { ok: true });

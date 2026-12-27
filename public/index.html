@@ -647,7 +647,10 @@
           </div>
         </div>
 
-        <div class="panel" id="bk-goal"></div>
+        <div class="bk-top">
+          <div class="panel" id="bk-goal"></div>
+          <div class="stat" id="bk-year"></div>
+        </div>
 
         <div class="lb-toolbar">
           <div class="seg-tabs" id="bk-filter" role="group" aria-label="Filtrar livros">
@@ -955,6 +958,7 @@
           <label class="ctl">Total de páginas<input type="number" id="be-pages" min="1" max="20000" step="1" inputmode="numeric" required></label>
           <label class="ctl">Situação<select id="be-status"><option value="lendo">Lendo</option><option value="quero">Quero ler</option><option value="concluido">Concluído</option></select></label>
         </div>
+        <label class="ctl" id="be-fin-wrap" hidden>Data de conclusão<input type="date" id="be-fin"></label>
         <label class="ctl" id="be-start-wrap"><span id="be-start-lbl">Já estou na página (opcional)</span><input type="number" id="be-start" min="0" max="20000" step="1" inputmode="numeric" placeholder="0"></label>
         <p class="note">O que você leu antes de cadastrar conta no progresso do livro, mas não na meta.</p>
       </div>

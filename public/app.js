@@ -1877,7 +1877,7 @@ function bkReset() {
   BK.covers.forEach(bkRevoke);
   Object.assign(BK, { ready: false, books: [], days: new Map(), logs: [], filter: 'lendo', del: null, delLog: null, busy: false, dash: null, covers: new Map(), edit: null, cover: undefined, logId: null, found: [] });
   BK.req++;
-  ['#dash-read', '#bk-grid', '#bk-logs', '#bk-goal', '#be-found'].forEach(s => { $(s).innerHTML = ''; });
+  ['#dash-read', '#bk-grid', '#bk-logs', '#bk-goal', '#bk-year', '#be-found'].forEach(s => { $(s).innerHTML = ''; });
 }
 
 /* A capa exige o token no cabeçalho, então é buscada por fetch e exibida como blob. */
@@ -1991,12 +1991,25 @@ function renderReadCard() {
   bkPaint(box);
 }
 
+/* Livros lidos no ano corrente, pela data de conclusão. */
+function bkYearHtml() {
+  const done = BK.books.filter(b => b.status === 'concluido');
+  const year = new Date().getFullYear();
+  const count = y => done.filter(b => b.finishedDay && b.finishedDay.startsWith(y + '-')).length;
+  const n = count(year);
+  return '<span class="label">Livros lidos em ' + year + '</span><b>' + n + '</b>' +
+    '<small>' + (n === 1 ? 'livro concluído' : 'livros concluídos') + ' no ano</small>' +
+    '<small>' + count(year - 1) + ' em ' + (year - 1) + ' · ' + done.length + ' no total</small>';
+}
+
 function renderBooks() {
+  $('#bk-year').hidden = !BK.ready;
   if (!BK.ready) {
     $('#bk-goal').innerHTML = '<p class="note">Não foi possível carregar seus livros. Recarregue a página para tentar de novo.</p>';
     return;
   }
   $('#bk-goal').innerHTML = bkGoalHtml();
+  $('#bk-year').innerHTML = bkYearHtml();
   const names = { lendo: 'Lendo', quero: 'Quero ler', concluido: 'Concluídos' };
   $$('#bk-filter button').forEach(x => {
     x.setAttribute('aria-selected', String(x.dataset.f === BK.filter));
@@ -2004,11 +2017,12 @@ function renderBooks() {
   });
   const off = BK.busy ? ' disabled' : '';
   const list = BK.books.filter(b => b.status === BK.filter);
+  if (BK.filter === 'concluido') list.sort((a, b) => (b.finishedDay || '').localeCompare(a.finishedDay || ''));
   $('#bk-grid').innerHTML = list.length ? list.map(b =>
     '<article class="panel bk-card">' + bkCover(b, 'md') + '<div class="bk-info"><strong>' + esc(b.title) + '</strong>' +
     (b.author ? '<small class="note">' + esc(b.author) + '</small>' : '') +
     (b.status === 'concluido'
-      ? '<small class="note">' + pag(b.pages) + (b.finishedAt ? ' · concluído em ' + new Date(b.finishedAt).toLocaleDateString('pt-BR') : '') + '</small>'
+      ? '<small class="note">' + pag(b.pages) + (b.finishedDay ? ' · concluído em ' + isoToDate(b.finishedDay).toLocaleDateString('pt-BR') : '') + '</small>'
       : bkProgHtml(b)) +
     '<div class="row acts">' +
       (b.page < b.pages && b.status !== 'concluido' ? '<button class="btn sm primary" type="button" data-bk="log" data-id="' + b.id + '"' + off + '>' + (b.status === 'quero' ? 'Começar' : 'Registrar') + '</button>' : '') +
@@ -2100,13 +2114,23 @@ function bkOpenEdit(b) {
     $('#be-pages').value = b.pages;
     $('#be-status').value = b.status;
     $('#be-start').value = b.startPage || '';
+    $('#be-fin').value = b.finishedDay || '';
   }
   bkSyncStatus();
   bkFormCover();
   $('#bk-edit').showModal();
   (b ? $('#be-name') : $('#be-q')).focus();
 }
-function bkSyncStatus() { $('#be-start-wrap').hidden = !BK.edit && $('#be-status').value === 'concluido'; }
+function bkSyncStatus() {
+  const done = $('#be-status').value === 'concluido', fin = $('#be-fin');
+  $('#be-start-wrap').hidden = !BK.edit && done;
+  $('#be-fin-wrap').hidden = !done;
+  fin.required = done;
+  fin.disabled = !done;
+  fin.max = isoDay(new Date());
+  // ao concluir um livro em leitura, sugere hoje; em livro novo, a pessoa informa a data
+  if (done && BK.edit && !fin.value) fin.value = fin.max;
+}
 
 /* Reduz a imagem no navegador: até 400 × 600, JPEG. */
 async function bkShrink(file) {
@@ -2191,7 +2215,8 @@ $('#be-form').onsubmit = async e => {
   try {
     const body = {
       title: $('#be-name').value, author: $('#be-author').value, isbn: BK.isbn,
-      pages: +$('#be-pages').value, status: $('#be-status').value, startPage: +$('#be-start').value || 0, cover: BK.cover
+      pages: +$('#be-pages').value, status: $('#be-status').value, startPage: +$('#be-start').value || 0,
+      finishedDay: $('#be-status').value === 'concluido' ? $('#be-fin').value : null, cover: BK.cover
     };
     const r = await api(BK.edit ? 'PATCH' : 'POST', '/api/livros' + (BK.edit ? '/' + BK.edit : ''), body);
     BK.filter = r.book.status;

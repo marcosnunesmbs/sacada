@@ -150,7 +150,7 @@ async function ensureSchema(pool) {
       cover_v BIGINT NOT NULL DEFAULT 0,
       created_at BIGINT NOT NULL,
       updated_at BIGINT NOT NULL,
-      finished_at BIGINT NULL,
+      finished_day DATE NULL,
       INDEX idx_books_user (user_id, status),
       CONSTRAINT fk_books_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
@@ -170,6 +170,25 @@ async function ensureSchema(pool) {
       CONSTRAINT fk_rlogs_book FOREIGN KEY (book_id) REFERENCES books(id) ON DELETE CASCADE
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+
+  await migrateFinishedDay(pool);
+}
+
+/* A 1ª versão de books guardava a conclusão como instante (finished_at). Agora é um dia do calendário
+   (finished_day): usa o dia do último registro ou, sem registros, o instante no horário de Brasília. */
+async function migrateFinishedDay(pool) {
+  const [cols] = await pool.query(
+    "SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'books' AND COLUMN_NAME IN ('finished_at', 'finished_day')"
+  );
+  const has = c => cols.some(r => r.c === c);
+  if (!has('finished_day')) await pool.query('ALTER TABLE books ADD COLUMN finished_day DATE NULL');
+  if (has('finished_at')) {
+    await pool.query(`
+      UPDATE books b SET b.finished_day = COALESCE(
+        (SELECT MAX(l.day) FROM reading_logs l WHERE l.book_id = b.id),
+        DATE(DATE_ADD('1970-01-01 00:00:00', INTERVAL FLOOR(b.finished_at / 1000) - 10800 SECOND)))
+      WHERE b.status = 'concluido' AND b.finished_day IS NULL AND b.finished_at IS NOT NULL`);
+  }
 }
 
 async function ensureAuthSecret(pool) {
